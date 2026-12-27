@@ -1,0 +1,11 @@
+{
+  "stands": true,
+  "acts": true,
+  "charms": [{ "parts": ["torso"], "from": [500, 792], "to": [500, 844], "width": 34 }],
+  "expressions": [
+    { "id": "happy", "label": "Happy", "add": { "ParamMouthForm": 1, "ParamBrowLY": 0.4, "ParamBrowRY": 0.4 }, "lids": [0, 0] },
+    { "id": "surprised", "label": "Surprised", "add": { "ParamBrowLY": 1, "ParamBrowRY": 1 }, "lids": [1.06, 1.06], "jaw": 0.5 },
+    { "id": "sleepy", "label": "Sleepy", "add": { "ParamAngleZ": 6, "ParamBrowLY": -0.3, "ParamBrowRY": -0.3 }, "lids": [0.4, 0.4] },
+    { "id": "cross", "label": "Cross", "add": { "ParamMouthFrown": 0.8, "ParamBrowLY": -0.8, "ParamBrowRY": -0.8, "ParamBrowLForm": -1, "ParamBrowRForm": -1 }, "lids": [0.75, 0.75] }
+  ]
+}

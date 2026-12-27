@@ -1,0 +1,11 @@
+node_modules/
+out/
+jobs/
+.env
+.superpowers/
+models/
+vendor/
+dist/
+dist-viewer/
+releases/
+deliveries/

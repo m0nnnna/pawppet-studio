@@ -1,0 +1,67 @@
+{
+ "back_hair": {
+  "prefix": "back_",
+  "locks": [
+   {
+    "name": "middle",
+    "spring": 3,
+    "give": 0.4,
+    "line": [[470, 56], [470, 556], [470, 1016]]
+   },
+   {
+    "name": "left",
+    "spring": 2,
+    "give": 0.8,
+    "line": [[130, 176], [50, 576], [58, 946]]
+   },
+   {
+    "name": "right",
+    "spring": 5,
+    "give": 0.8,
+    "line": [[810, 176], [890, 576], [882, 946]]
+   }
+  ]
+ },
+ "front_hair": {
+  "prefix": "hair_",
+  "behind": 13,
+  "locks": [
+   {
+    "name": "side_left",
+    "spring": 0,
+    "give": 0.7,
+    "line": [[86, 196], [38, 536], [46, 906]]
+   },
+   {
+    "name": "side_right",
+    "spring": 4,
+    "give": 0.7,
+    "line": [[766, 196], [814, 536], [806, 906]]
+   },
+   {
+    "name": "bang_left",
+    "spring": 2,
+    "give": 0.6,
+    "line": [[246, 76], [206, 316], [116, 480]]
+   },
+   {
+    "name": "bang_right",
+    "spring": 6,
+    "give": 0.6,
+    "line": [[626, 76], [696, 296], [738, 466]]
+   },
+   {
+    "name": "bang_middle_left",
+    "spring": 1,
+    "give": 0.6,
+    "line": [[386, 76], [426, 336], [326, 500]]
+   },
+   {
+    "name": "bang_middle_right",
+    "spring": 3,
+    "give": 0.6,
+    "line": [[526, 76], [606, 336], [558, 484]]
+   }
+  ]
+ }
+}

@@ -1,0 +1,9 @@
+{
+  "cheeks": 48,
+  "expressions": [
+    {"id": "happy", "label": "Happy", "add": {"ParamMouthForm": 1}, "lids": [0, 0], "jaw": 0.4, "has": ["glow", "sparkles"]},
+    {"id": "cross", "label": "Cross", "add": {"ParamMouthFrown": 0.8, "ParamBrowLForm": -1, "ParamBrowRForm": -1}, "lids": [0.7, 0.7], "has": ["dark", "anger"], "brows": 0.6},
+    {"id": "gloomy", "label": "Gloomy", "add": {"ParamMouthFrown": 0.9}, "lids": [0.6, 0.6], "has": ["gloom", "dull"]},
+    {"id": "love", "label": "In love", "add": {"ParamMouthForm": 1}, "has": ["blush", "hearts"]}
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "model": "pip", "name": "pip", "tagline": "a live 2D character", "seconds": 12,
+  "facts": ["4 expressions", "webcam or iPhone tracking"],
+  "outfits": [[0, null, false]],
+  "looks": [[1.0, "happy"], [2.7, null], [5.0, "surprised"], [6.8, null], [7.2, "sleepy"], [9.0, "happy"]],
+  "says": [[2.9, 4.6, "Hi, I’m Pip!"], [5.1, 6.7, "Someone is\nwatching!"], [7.3, 8.8, "Time for\na nap…"]],
+  "camera": [[0, 0.8, 500, 720], [2.5, 0.8, 500, 720], [3.0, 1.5, 500, 460], [6.9, 1.6, 500, 450], [8.9, 1.6, 500, 450], [9.6, 0.8, 500, 720]],
+  "shakes": [], "startles": [5.0], "wags": [0.3, 9.4]
+}

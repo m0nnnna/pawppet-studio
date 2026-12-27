@@ -1,0 +1,51 @@
+{
+  "name": "pawppet-studio",
+  "version": "0.0.1",
+  "description": "Make a 2D VTuber character and bring it to life with a webcam or an iPhone, on your own computer.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "spike": "tsx src/maker/cli.ts",
+    "studio": "tsx src/studio/cli.ts",
+    "build": "vite build",
+    "start": "vite build --logLevel warn && tsx src/studio/cli.ts start",
+    "setup": "tsx src/studio/cli.ts setup",
+    "viewer": "tsx viewer/build.ts && electron dist-viewer/app",
+    "release": "tsx viewer/build.ts --installers",
+    "demo": "tsx scripts/demo.ts",
+    "rehearse": "tsx scripts/pretend.ts"
+  },
+  "dependencies": {
+    "@google/genai": "^3.12.0",
+    "@mediapipe/tasks-vision": "1.5",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "fflate": "^0.8.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
