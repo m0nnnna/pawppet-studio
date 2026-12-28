@@ -3,11 +3,14 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { type CallToolResult, createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Acts } from "../live/acts.ts";
 import type { Commands } from "./commands.ts";
 import { addTools, type Call, refusal, runTool } from "./tools.ts";
 
-const ABOUT = { name: "pawppet-studio", version: "1.0.0" };
-const INSTRUCTIONS = "Makes VTuber characters from reference sheets in Pawppet Studio on this computer, while the person watches. "
+const ABOUT = { name: "pawppet-studio", version: "1.1.0" };
+const INSTRUCTIONS = "For finished models, inspect_model first. Use get_preview and preview_animation to try changes privately. "
+  + "Expressions, arm poses and actions are shared across live pages including OBS. Snapshot before changing a model. "
+  + "Makes VTuber characters from reference sheets in Pawppet Studio on this computer, while the person watches. "
   + "The order is: create_character, read_sheet or set_findings, draw, accept_drawing, make. Spending needs the person's permission, which they give in the studio.";
 
 function serverWith(call: Call): McpServer {
@@ -17,8 +20,8 @@ function serverWith(call: Call): McpServer {
 }
 
 /** Agents that connect to the running studio. The caller has already checked who is asking. */
-export function mcpHandler(commands: Commands): { handle(req: IncomingMessage, res: ServerResponse, body: unknown): Promise<void>; close(): Promise<void> } {
-  const call = runTool(commands), handler = createMcpHandler(() => serverWith(call)), node = toNodeHandler(handler);
+export function mcpHandler(commands: Commands, acts: Acts): { handle(req: IncomingMessage, res: ServerResponse, body: unknown): Promise<void>; close(): Promise<void> } {
+  const call = runTool(commands, acts), handler = createMcpHandler(() => serverWith(call)), node = toNodeHandler(handler);
   return { handle: (req, res, body) => node(req, res as Parameters<typeof node>[1], body), close: () => handler.close() };
 }
 

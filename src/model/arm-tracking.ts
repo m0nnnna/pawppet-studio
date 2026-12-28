@@ -110,7 +110,7 @@ type Followed = { pose: Partial<Pose>; hands: Partial<Record<Side, string>> };
 type Limb = { seen: number; missed: number; on: boolean; share: number; upper: number; fore: number; bend: number; reach: number; shape: HandShape; next: HandShape; since: number; fresh: boolean; high: boolean; a: number; b: number };
 
 /** Moves the character's arms like the person's. An arm that is lost or resting eases back to how it was drawn. */
-export function createArms(): { step(body: { arms?: ArmsFrame } | null, rig: Record<Side, Joints> | undefined, mirror: boolean, smoothing: number, seconds: number): Followed } {
+export function createArms(): { step(body: { arms?: ArmsFrame } | null, rig: Record<Side, Joints> | undefined, mirror: boolean, smoothing: number, seconds: number, idle?: Pose): Followed } {
   const limb = (): Limb => ({ seen: 0, missed: 1, on: false, share: 0, upper: 0, fore: 0, bend: 0, reach: 1, shape: "relaxed", next: "relaxed", since: 0, fresh: true, high: false, a: 0, b: 0 });
   const limbs = { left: limb(), right: limb() };
   const follow = (l: Limb, found: ArmFrame | undefined, smoothing: number, dt: number) => {
@@ -137,7 +137,7 @@ export function createArms(): { step(body: { arms?: ArmsFrame } | null, rig: Rec
     l.share = Math.min(1, Math.max(0, l.share + (l.on ? dt / ARMS.rise : -dt / ARMS.fall)));
   };
   return {
-    step(body, rig, mirror, smoothing, seconds) {
+    step(body, rig, mirror, smoothing, seconds, idle) {
       const out: Followed = { pose: {}, hands: {} }, dt = Math.min(0.1, Math.max(0, seconds));
       for (const side of SIDES) {
         const l = limbs[side];
@@ -156,8 +156,12 @@ export function createArms(): { step(body: { arms?: ArmsFrame } | null, rig: Rec
         // and while the arm eases in or out it must stay with one of them, or it would swing across the body.
         const bent = l.fore - drawn(elbow, wrist) - l.a;
         l.b = l.fresh || l.share === 1 ? wrap(bent) : l.b + wrap(bent - l.b);
-        const on = (v: number) => v * share + 0;
-        Object.assign(out.pose, { [`ParamArm${own}A`]: on(l.a), [`ParamArm${own}B`]: wrap(on(l.b)), [`ParamHand${own}`]: on(l.bend), [`ParamArm${own}Reach`]: 1 - on(1 - Math.max(PARAMS.ParamArmLReach.min, l.reach)) });
+        // Each arm eases back to its moving rest pose as the tracker loses sight of it.
+        const mix = (rest: number, seen: number) => rest * (1 - share) + seen * share + 0;
+        out.pose[`ParamArm${own}A`] = mix(idle?.[`ParamArm${own}A`] ?? 0, l.a);
+        out.pose[`ParamArm${own}B`] = wrap(mix(idle?.[`ParamArm${own}B`] ?? 0, l.b));
+        out.pose[`ParamHand${own}`] = mix(idle?.[`ParamHand${own}`] ?? 0, l.bend);
+        out.pose[`ParamArm${own}Reach`] = mix(idle?.[`ParamArm${own}Reach`] ?? 1, Math.max(PARAMS.ParamArmLReach.min, l.reach));
         out.hands[at] = share > 0.5 ? l.shape : "relaxed";
       }
       return out;

@@ -13,6 +13,7 @@ test("the free character is whole: joints, head turns and expressions, and never
   const model = checkModel(JSON.parse(await readFile(join(cwd, "models/pip/model.json"), "utf8")));
   expect(missingJoints(model)).toEqual([]);
   expect(headTurns(model)).not.toBeNull();
+  expect(model.rig.depth).toMatchObject({ body: 1, head: 1, jaw: 1 });
   expect(model.rig.alive?.expressions?.map((e) => e.id)).toEqual(["happy", "surprised", "sleepy", "cross"]);
   expect(said.join()).toMatch(/npm start/);
   await expect(makePip(cwd)).rejects.toThrow(/already/);

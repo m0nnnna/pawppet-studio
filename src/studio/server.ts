@@ -47,6 +47,16 @@ export async function startServer(
       if (!(await commands.models()).includes(m[1])) throw new HttpError(404, "No such model");
       return json(await asked(commands.setTracking(m[1], tracking as Tracking), 400));
     }
+    if ((m = /^\/api\/models\/([\w-]+)\/snapshots(\/restore)?$/.exec(path))) {
+      if (req.method === "GET" && !m[2]) return json(await asked(commands.snapshots(m[1])));
+      if (req.method === "POST") {
+        if (!m[2]) return json(await asked(commands.snapshot(m[1])));
+        const { id } = await bodyOf(req);
+        if (typeof id !== "string") throw new HttpError(400,"Choose a saved copy.");
+        return json(await asked(commands.restore(m[1],id)));
+      }
+      throw new HttpError(405,"Not allowed");
+    }
     const done = await answerActs(req, acts);
     if (done) return json(done);
     if (req.method === "POST" && path === "/api/chat") { const { channel, name } = await bodyOf(req); return json(await asked(chat.follow(channel === null ? null : String(channel ?? ""), String(name ?? "")), 400)); }
@@ -116,7 +126,7 @@ export async function startServer(
   try {
     unlock = await lockFolder(outDir, actual);
     commands = await createCommands({ outDir, modelsDir, provider: google.provider, reader: google.reader, tell: hub.broadcast });
-    agents = mcpHandler(commands);
+    agents = mcpHandler(commands, acts);
   } catch (e) {
     await close();
     throw e;

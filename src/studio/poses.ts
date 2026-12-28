@@ -3,7 +3,7 @@ import { crop, flatten, resizeTo, type Rgba } from "../images.ts";
 import { still, type Swing } from "../model/deform.ts";
 import type { Model } from "../model/format.ts";
 import { createMoods, expressionsOf } from "../model/moods.ts";
-import { neutral, type Pose } from "../model/params.ts";
+import { besideScreen, neutral, type Pose } from "../model/params.ts";
 import { renderPose } from "./render.ts";
 
 type Shot = { label: string; pose: Partial<Pose>; swing?: Swing };
@@ -37,7 +37,7 @@ const COLUMNS = 5, WIDTH = 330, HEIGHT = 400, BAR = 26, PAPER: [number, number, 
 
 /** Its expressions, and everything that `rig.alive` adds at its furthest, to judge those. */
 export function aliveShots(model: Model): Shot[] {
-  const worn = expressionsOf(model).map((e) => { const moods = createMoods(); let pose = neutral(); for (let i = 0; i < 30; i++) pose = moods.step(neutral(), e, 0.1, model.rig.alive?.acts); return { label: e.label, pose, swing: { ...still, looks: moods.shares() } }; });
+  const worn = expressionsOf(model).map((e) => { const moods = createMoods(); let pose = neutral(); for (let i = 0; i < 30; i++) pose = moods.step(neutral(), e, 0.1, model.rig.alive?.acts); return { label: e.label, pose: besideScreen(pose,model.rig.screen), swing: { ...still, looks: moods.shares() } }; });
   const swing = (n: number): Swing => ({ ...still, charms: [n, n], wind: 1 });
   return [{ label: "neutral", pose: {} }, ...worn, { label: "charms one way", pose: {}, swing: swing(1.2) }, { label: "charms the other way", pose: {}, swing: swing(-1.2) }, { label: "shoulders up", pose: { ParamArmLA: 8, ParamArmRA: 8 } }];
 }

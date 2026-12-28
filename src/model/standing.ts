@@ -12,7 +12,7 @@ const AIR = { chest: 3, shoulders: 1.6 };
 const CLOSE = 0.45, OPEN = 0.6;
 const HANDOVER = 0.7;
 
-export type Stand = { tracked?: boolean; /** Asleep, or in a held pose: only the breathing goes on. */ quiet?: boolean; expression?: boolean; /** Its arms are parts of their own. */ arms?: boolean };
+export type Stand = { followThrough?: boolean; tracked?: boolean; /** Asleep, or in a held pose: only the breathing goes on. */ quiet?: boolean; expression?: boolean; /** Its arms are parts of their own. */ arms?: boolean };
 
 /**
  * Standing as somebody really stands: the weight rests on one leg for a while and then goes over to the other. The hips
@@ -48,7 +48,7 @@ export function createStanding(random: () => number = Math.random): { step(pose:
   };
 
   return {
-    step(pose, seconds, { tracked = false, quiet = false, expression = false, arms = false } = {}) {
+    step(pose, seconds, { followThrough = false, tracked = false, quiet = false, expression = false, arms = false } = {}) {
       // A page that was asleep carries on where it was.
       const dt = Math.min(0.1, Math.max(0, seconds)), toward = (now: number, on: boolean, long: number) => Math.min(1, Math.max(0, now + (on ? dt : -dt) / long));
       time += dt;
@@ -63,6 +63,15 @@ export function createStanding(random: () => number = Math.random): { step(pose:
       const plus = (id: ParamId, v: number) => { if (v) out[id] += v; };
       plus("ParamBodyAngleZ", k * LEAN.hips * weight);
       plus("ParamBodyAngleX", k * LEAN.chest * chest);
+      if (followThrough && since < length) {
+        // Load the supporting leg briefly, then counterbalance as the weight arrives.
+        const phase = since / length, travel = (to - from) * k * smooth(own);
+        const pulse = (start: number, end: number) => Math.sin(Math.PI * Math.max(0, Math.min(1, (phase - start) / (end - start)))) ** 2;
+        const load = pulse(0, 0.28), settle = pulse(0.63, 1);
+        plus("ParamBodyAngleZ", travel * (-0.52 * load + 0.36 * settle));
+        plus("ParamBodyAngleY", -Math.abs(travel) * (0.42 * load + 0.32 * settle));
+        plus("ParamAngleZ", travel * (0.55 * load - 0.72 * settle));
+      }
       // On its way over, the body sinks a little.
       const passing = since < length ? Math.min(1, Math.abs(to - from)) * Math.sin(Math.PI * glide(since / length)) : 0;
       plus("ParamBodyAngleY", all * AIR.chest * breath - k * LEAN.dip * passing);

@@ -7,10 +7,10 @@ export function Agents({ setup, changes }: { setup: Setup | null; changes: unkno
   const [settings, setSettings] = useSettings(changes), { busy, error, ask } = useAsk();
   if (!settings || !setup) return null;
   const save = (part: Partial<StudioSettings>) => call<StudioSettings>("/api/settings", "PATCH", part).then(setSettings);
-  const other = JSON.stringify({ mcpServers: { "pawppet-studio": { command: "npm", args: ["--prefix", setup.folder, "run", "-s", "studio", "--", "mcp"] } } });
+  const other = JSON.stringify({ mcpServers: { "pawppet-studio": { command: "npm", args: ["--prefix", setup.folder, "run", "-s", "studio", "--", "mcp", "--port", location.port || "80"] } } });
   return <section>
     <h2>Agents</h2>
-    <p className="hint">Claude Code and other agents can work on characters here while you watch.</p>
+    <p className="hint">Agents can preview and back up models privately. Live actions, outfits and tracking changes also appear in OBS.</p>
     <Amount label="They may spend, in total" value={settings.agentLimitUsd} save={(agentLimitUsd) => save({ agentLimitUsd })} />
     <p className="hint">Spent so far: {dollars(settings.agentSpentUsd)}</p>
     <label className="check"><input type="checkbox" checked={settings.acceptMyself} disabled={busy} onChange={(e) => { const acceptMyself = e.target.checked; void ask(() => save({ acceptMyself })); }} />I accept drawings myself</label>

@@ -132,3 +132,54 @@ test("one damaged character does not hide the others", async () => {
   // What it cost is unknown now, so nothing more may be spent on it.
   await expect(next.go.redo(v.id, "person", { agreedUsd: 9, step: "states" })).rejects.toThrow();
 });
+
+test("Undo then Redo restores later artwork, rig edits and extra files even after restart", async () => {
+  const { w, v } = await made();
+  await w.go.redo(v.id, "person", { step: "angles", agreedUsd: 9 });
+  await w.go.idle();
+  const dir = join(w.root, "models/fox"), current = await model(w);
+  current.rig.swing.hair = 1.29;
+  await writeFile(join(dir, "model.json"), JSON.stringify(current));
+  await writeFile(join(dir, "poses.txt"), "after the build");
+  const { readFile } = await import("node:fs/promises");
+  const replacement = await readFile(join(dir, "parts/mouth_i.png"));
+  await writeFile(join(dir, "parts/mouth_a.png"), replacement);
+  await w.go.undo(v.id);
+  const next = await world(w.root);
+  await next.go.redoUndone(v.id);
+  expect((await model(next)).rig.swing.hair).toBe(1.29);
+  expect(await mouth(next)).toEqual(replacement);
+  expect(await readFile(join(dir, "poses.txt"), "utf8")).toBe("after the build");
+});
+
+test("a rebuild preserves the hand-edited model for undo", async () => {
+  const { w, v } = await made(), edited = await model(w);
+  edited.rig.swing.soft = true;
+  await writeFile(join(w.root,"models/fox/model.json"),JSON.stringify(edited));
+  await w.go.redo(v.id, "person", { step: "angles", agreedUsd: 9 });
+  await w.go.idle();
+  await w.go.undo(v.id);
+  expect((await model(w)).rig.swing.soft).toBe(true);
+});
+
+test("adjusting one gain keeps the others until explicitly reset", async () => {
+  const { w } = await made();
+  await w.go.setTracking("fox", { gain: { ParamAngleX: 1.2 } });
+  expect((await w.go.setTracking("fox", { gain: { ParamAngleY: 1.1 } })).gain).toEqual({ ParamAngleX: 1.2, ParamAngleY: 1.1 });
+  expect((await w.go.setTracking("fox", { gain: {} })).gain).toEqual({});
+});
+
+test("a corrupted backup is refused without replacing the current file", async () => {
+  const { w } = await made(), before = await mouth(w), { id } = await w.go.snapshot("fox");
+  await writeFile(join(w.root,"out/.snapshots/fox",id,"parts/mouth_a.png"),"broken");
+  await expect(w.go.restore("fox",id)).rejects.toThrow(/changed/);
+  expect(await mouth(w)).toEqual(before);
+});
+
+test("a good snapshot can repair a model with a missing picture", async () => {
+  const { w } = await made(), good = await mouth(w), { id } = await w.go.snapshot("fox");
+  const { unlink } = await import("node:fs/promises");
+  await unlink(join(w.root,"models/fox/parts/mouth_a.png"));
+  await w.go.restore("fox",id);
+  expect(await mouth(w)).toEqual(good);
+});

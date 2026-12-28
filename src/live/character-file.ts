@@ -14,7 +14,7 @@ const PICTURE = /^parts\/[\w-]+\.png$/;
 /** Windows keeps these names for itself. */
 const TAKEN = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
-const pictures = (model: Model): string[] =>
+export const pictures = (model: Model): string[] =>
   [...new Set([...model.parts.flatMap((p) => [p.file, ...Object.values(p.turned ?? {}).flatMap((t) => t.file ?? [])]), ...piecesOf(model).map((p) => p.file), ...(model.outfits ?? []).flatMap(picturesOf)])];
 
 export function goodName(name: string): boolean {

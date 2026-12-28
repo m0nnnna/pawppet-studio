@@ -1,4 +1,5 @@
 import type { Keys } from "./deform.ts";
+import type { Pace } from "./format.ts";
 import { clampPose, type ParamId, type Pose } from "./params.ts";
 
 const smooth = (v: number) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
@@ -42,7 +43,7 @@ const HANDOVER = 0.7;
  * It adds to the pose. A followed face has its head, eyes and mouth to itself, and only the typing goes on.
  * While an `expression` is on, nothing else plays on the face. Without `types` only real key presses move its hands.
  */
-export function createLife(random: () => number = Math.random): { step(pose: Pose, seconds: number, tracked: boolean, screen?: "left" | "right", expression?: boolean, types?: boolean, acts?: boolean): Pose; moment(): MomentName | null; /** The hands on the keyboard, for characters that show them. */ keys(): Keys; /** Type only with `press`, for real key presses, instead of by itself. */ follow(on: boolean): void; /** A key was hit, by the hand at image left (0) or right (1). */ press(hand: 0 | 1): void } {
+export function createLife(random: () => number = Math.random, pace: Pace = { tilt: 1, tempo: 1, dwell: 1 }): { step(pose: Pose, seconds: number, tracked: boolean, screen?: "left" | "right", expression?: boolean, types?: boolean, acts?: boolean): Pose; moment(): MomentName | null; /** The hands on the keyboard, for characters that show them. */ keys(): Keys; /** Type only with `press`, for real key presses, instead of by itself. */ follow(on: boolean): void; /** A key was hit, by the hand at image left (0) or right (1). */ press(hand: 0 | 1): void } {
   const between = (a: number, b: number) => a + random() * (b - a);
   let time = random() * 100, share = 1;
   let current: MomentName | null = null, last: MomentName | null = null, since = 0, wait = between(2, 5), strength = 1;
@@ -54,8 +55,9 @@ export function createLife(random: () => number = Math.random): { step(pose: Pos
   const fingers = Array.from({ length: 8 }, () => ({ up: 0, near: 0, at: 0 })), hands = [{ goal: 0, at: 0 }, { goal: 0, at: 0 }];
   let next = 0, left = true, followed = false, pressed = 0;
 
+  const { tilt, tempo, dwell } = pace;
   const look = (dt: number, reads: boolean) => {
-    eye.hold -= dt;
+    eye.hold -= dt / dwell;
     if (eye.hold <= 0) {
       if (reads) {
         eye.toX += between(0.25, 0.5);
@@ -149,7 +151,7 @@ export function createLife(random: () => number = Math.random): { step(pose: Pos
       const k = smooth(share), out: Pose = { ...pose }, plus = (id: ParamId, v: number) => { if (v) out[id] += v; };
       plus("ParamAngleX", k * (2.6 * Math.sin(time * 0.43) + 1.5 * Math.sin(time * 0.97 + 1) + 2.4 * head.x));
       plus("ParamAngleY", k * (1.8 * Math.sin(time * 0.37 + 2) + 1.2 * Math.sin(time * 1.13) + 2.5 * head.y));
-      plus("ParamAngleZ", k * (2.4 * Math.sin(time * 0.31 + 4) + 1.4 * Math.sin(time * 0.79)));
+      plus("ParamAngleZ", k * tilt * (2.4 * Math.sin(time * tempo * 0.31 + 4) + 1.4 * Math.sin(time * tempo * 0.79)));
       plus("ParamEyeBallX", k * eye.x);
       plus("ParamEyeBallY", k * eye.y);
       for (const [id, v] of Object.entries(now.add) as [ParamId, number][]) plus(id, k * strength * v);

@@ -61,6 +61,7 @@ Making a step of the character again keeps these settings.
   other, breathes deeper, closes its eyes slowly now and then, and lets arms of its own hang loosely. Its tail gives way at the side of the picture.
   The numbers are in `LEAN` in `src/model/standing.ts`.
 - `"acts": true` acts expressions out: the eyes first, then the head, and the body last. See [lively.md](manuals/lively.md).
+- `"pace": { "tilt": 1, "tempo": 1, "dwell": 1 }` is how it idles: how far the head tilts, how quickly it sways, and how long the eyes rest. 1 is usual, and each goes from 0.25 to 3.
 - For stronger or weaker movement, the numbers are in `PLAY` in `src/model/life.ts`. They are shared by all characters.
 
 An expression can have drawings of its own, such as tears or a blush: a part with `"look": "crying"` shows only with the expression that has

@@ -87,11 +87,13 @@ export async function makePip(cwd: string, name = "pip", say: (line: string) => 
   try {
     await drawPip(run);
     const { dir, model } = await importRun(run, join(cwd, "models"), { name, ears: "front" });
-    // A paid run has four drawings of a turned head. Without them every layer starts where it is, and "--round" works out the turn.
+    // A paid run has four drawings of a turned head. Without them every layer starts where it is, and "--deep" works out the turn.
     for (const p of model.parts) if (!STILL.includes(p.role)) p.turned = Object.fromEntries(TURNS.map((side) => [side, { offsets: p.mesh.vertices.map(() => 0) }]));
+    // Pip has a bare neck and a big head, so the chest that turns is measured: it begins at the collar and ends at the shoulders.
+    model.rig.depth = { chest: { from: 730, half: 170 } };
     await writeFile(join(dir, "model.json"), JSON.stringify(checkModel(model)));
     const here = (file: string) => fileURLToPath(new URL(file, import.meta.url)), quiet = { cwd, say: () => {} };
-    await main(["head", name, "--round"], quiet);
+    await main(["head", name, "--deep"], quiet);
     await main(["pieces", name, here("demo-pieces.json")], quiet);
     await main(["alive", name, here("demo.json")], quiet);
   } finally { await rm(run, { recursive: true, force: true }); }

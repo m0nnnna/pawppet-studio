@@ -89,6 +89,8 @@ export type Lid = { upper: number[]; lower: number[]; closed: number[]; smile: n
 export type Joints = { shoulder: [number, number]; elbow: [number, number]; wrist: [number, number] };
 
 /** Something small that dangles, drawn as a piece of larger parts. It hangs at `from`, ends at `to`, and `width` to each side moves with it. */
+/** How somebody idles. 1 is usual. */
+export type Pace = { tilt: number; tempo: number; dwell: number };
 export type Charm = { parts: string[]; from: [number, number]; to: [number, number]; width: number };
 
 /** A vape: the hand at `side` of the picture takes on the shape `hand`, `pose` brings it to the mouth, and the vapour comes out at `mouth`. */
@@ -153,9 +155,13 @@ export type Rig = {
   /** Edges of the picture that cut the body off. It stays put there. */
   cut?: { left?: boolean; right?: boolean };
   /** Moves by itself when nobody is followed: reads, types, looks around and swings its tail and charms. */
-  alive?: { charms?: Charm[]; expressions?: Expression[]; /** False: its hands rest until real key presses move them. */ typing?: boolean; /** Acts its expressions out: the eyes go first, then the head, and the body last. */ acts?: boolean; /** Stands on its legs: shifts its weight from one to the other, and closes its eyes for a while. */ stands?: boolean };
+  alive?: { charms?: Charm[]; expressions?: Expression[]; /** False: its hands rest until real key presses move them. */ typing?: boolean; /** Acts its expressions out: the eyes go first, then the head, and the body last. */ acts?: boolean; /** How it idles, 1 being usual: how far the head tilts, how quickly it sways, and how long the eyes rest. */ pace?: Pace; /** Stands on its legs: shifts its weight from one to the other, and closes its eyes for a while. */ stands?: boolean };
+  /** How round the character moves, each from 0 to 1.5, where 1 is the usual. `body`: the chest turns after the head, on the spot, and the hips after the chest.
+   * `head`: looking up and down really tips it, also on a diagonal; `roundTurns` in src/studio/heads.ts puts that in the drawn turns. `jaw`: the chin goes along with the mouth.
+   * `chest`: where the chest begins, below a bare neck, and how far it is from the middle to where a shoulder holds still. Left out, it begins at the chin and is as wide as the head says. */
+  depth?: { body?: number; head?: number; jaw?: number; chest?: { from: number; half: number } };
   /** How strongly hair and tail swing. 1 is normal. */
-  swing: { hair: number; behind: number; /** Hair that swings far slows down and comes back, instead of stopping dead at its limit. */ soft?: boolean };
+  swing: { hair: number; behind: number; followThrough?: boolean; reactions?: boolean; /** Hair that swings far slows down and comes back, instead of stopping dead at its limit. */ soft?: boolean };
 };
 
 export type Tracking = { mirror: boolean; smoothing: number; gain: Partial<Record<ParamId, number>> };
@@ -218,7 +224,8 @@ const expressionOk = (e: unknown) => isObject(e) && isMood(e.id) && typeof e.lab
   && Object.entries(e.add).every(([id, v]) => id in PARAMS && finite(v)) && (e.lids === undefined || (point(e.lids) && e.lids.every((v: number) => v >= 0))) && (e.jaw === undefined || finite(e.jaw));
 /** The first ten have a number key. */
 const expressionsOk = (all: unknown) => Array.isArray(all) && all.length > 0 && all.length <= 12 && all.every(expressionOk) && new Set(all.map((e) => e.id)).size === all.length;
-const aliveOk = (a: unknown, ids: Set<string>) => isObject(a) && [a.typing, a.stands, a.acts].every((v) => v === undefined || typeof v === "boolean") && (a.expressions === undefined || expressionsOk(a.expressions)) && (a.charms === undefined || (Array.isArray(a.charms) && a.charms.every((c) => charmOk(c, ids))));
+const paceOk = (p: unknown) => isObject(p) && [p.tilt, p.tempo, p.dwell].every((v) => finite(v) && v >= 0.25 && v <= 3);
+const aliveOk = (a: unknown, ids: Set<string>) => isObject(a) && (a.pace === undefined || paceOk(a.pace)) && [a.typing, a.stands, a.acts].every((v) => v === undefined || typeof v === "boolean") && (a.expressions === undefined || expressionsOk(a.expressions)) && (a.charms === undefined || (Array.isArray(a.charms) && a.charms.every((c) => charmOk(c, ids))));
 
 function meshOk(m: unknown): boolean {
   if (!isObject(m) || !numbers(m.vertices) || !numbers(m.uvs) || !numbers(m.triangles)) return false;
@@ -272,6 +279,9 @@ export function checkModel(data: unknown): Model {
   if (!isObject(r) || !isObject(r.head) || !finite(r.head.cx, r.head.cy) || !positive(r.head.rx, r.head.ry) || !point(r.neckPivot)
     || !point(r.bodyPivot) || (r.behindPivot !== undefined && !point(r.behindPivot)) || (r.mouthLine !== undefined && !finite(r.mouthLine)) || (r.laughs !== undefined && !finite(r.laughs)) || (r.mouthMiddle !== undefined && !point(r.mouthMiddle)) || (r.arms !== undefined && !armsOk(r.arms))
     || (r.tail !== undefined && !tailOk(r.tail)) || (r.scene !== undefined && !(isObject(r.scene) && positive(r.scene.width, r.scene.height)))
+    || (r.depth !== undefined && !(isObject(r.depth) && Object.entries(r.depth).every(([k, v]) => (k === "chest" ? isObject(v) && finite(v.from) && finite(v.half) && (v.half as number) > 0 : ["body", "head", "jaw"].includes(k) && finite(v) && (v as number) >= 0 && (v as number) <= 1.5))))
+    || (isObject(r.swing) && r.swing.followThrough !== undefined && typeof r.swing.followThrough !== "boolean")
+    || (isObject(r.swing) && r.swing.reactions !== undefined && typeof r.swing.reactions !== "boolean")
     || (isObject(r.swing) && r.swing.soft !== undefined && typeof r.swing.soft !== "boolean") || (r.lids !== undefined && !lidsOk(r.lids)) || (r.mouthSizes !== undefined && !mouthSizesOk(r.mouthSizes)) || (r.frown !== undefined && (!finite(r.frown) || r.frown < 0 || r.frown > 1)) || (r.speaks !== undefined && (typeof r.speaks !== "boolean" || (r.speaks && !MOUTHS.every((state) => (r.mouthSizes as Record<string, unknown> | undefined)?.[state])))) || (r.shoulders !== undefined && !finite(r.shoulders)) || (r.screen !== undefined && !["left", "right"].includes(r.screen)) || (r.cut !== undefined && !(isObject(r.cut) && [r.cut.left, r.cut.right].every((c) => c === undefined || typeof c === "boolean"))) || (r.alive !== undefined && !aliveOk(r.alive, new Set([...ids, ...cut]))) || (r.glance !== undefined && !(point(r.glance) && r.glance.every((v: number) => v >= 0 && v <= 1))) || !isObject(r.swing) || !finite(r.swing.hair, r.swing.behind))
     throw new Error("The model's rig is broken");
   if (r.mouse !== undefined && !mouseOk(r.mouse, ids)) throw new Error("The model's mouse is broken");

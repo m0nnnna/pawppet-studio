@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { copyFile, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { maskArea, maskFromAlpha, pixelsOf, resizeTo, toPngBase64, type Rgba } from "../images.ts";
+import { maskArea, maskFromAlpha, pixelsOf, resizeTo, type Rgba } from "../images.ts";
 import { LARGE } from "../maker/cost.ts";
 import { Budget, estimateCall, LimitError, spend, withBudget } from "../maker/budget.ts";
 import type { Settings } from "../maker/config.ts";
@@ -18,10 +18,11 @@ import { Characters, type By, type Character, type Job } from "./characters.ts";
 import { oneAtATime, writeWhole } from "../files.ts";
 import { createOutfits } from "../live/outfits.ts";
 import { createProps } from "../live/props.ts";
-import { wearing } from "../model/outfits.ts";
+import { checkFinish } from "./finish.ts";
+import { inspect, pair, preview, type Preview } from "./preview.ts";
 import { recoverModels, replaceModel } from "./import.ts";
 import type { ServerMessage } from "./messages.ts";
-import { loadTextures, renderPose } from "./render.ts";
+import { loadTextures } from "./render.ts";
 import { SettingsFile, type StudioSettings } from "./settings.ts";
 
 export type Progress = { step: RedoStep | "rig"; done: number; total: number; state: "waiting" | "working" | "done" | "failed" };
@@ -193,6 +194,7 @@ export async function createCommands({ outDir, modelsDir, provider, reader, tell
       if (by === "agent" && usd > agents.leftUsd + 1e-9)
         throw new Error(`This costs about ${dollars(usd)}, and agents have ${dollars(agents.leftUsd)} left to spend. The person can raise that in the studio.`);
       if (typeof agreedUsd !== "number" || !(agreedUsd >= usd - 0.005)) throw new Error(`The price is now about ${dollars(usd)}. Please check it again.`);
+      if (job.what === "redo") await all.savingModel(() => all.pin(c));
       c.job = job;
     });
     limits.set(id, claimed.limitUsd);
@@ -407,7 +409,9 @@ export async function createCommands({ outDir, modelsDir, provider, reader, tell
     /** What is left out stays as it is. */
     setTracking: (name: string, change: Partial<Tracking>): Promise<Tracking> => all.savingModel(async () => {
       const { dir, model } = await openModel(name);
-      model.tracking = checkTracking({ ...model.tracking, ...change });
+      const next = checkTracking({ ...model.tracking, ...change });
+      if (change.gain && Object.keys(change.gain).length) next.gain = { ...model.tracking.gain, ...change.gain };
+      model.tracking = next;
       await writeWhole(join(dir, "model.json"), JSON.stringify(model));
       tell({ type: "model", name });
       return model.tracking;
@@ -419,10 +423,40 @@ export async function createCommands({ outDir, modelsDir, provider, reader, tell
       if (!png) throw new Error(`There is no picture "${file}"`);
       return png;
     },
-    preview: async (name: string, pose: Partial<Pose>): Promise<Buffer> => {
+    inspect: async (name: string) => inspect((await openModel(name)).model),
+    quality: async (name: string) => {
       const { dir, model } = await openModel(name);
-      return Buffer.from(await toPngBase64(renderPose(wearing(model), await loadTextures(dir, wearing(model)), checkPose(pose))), "base64");
+      const findings = await checkFinish(model, m => loadTextures(dir,m));
+      return { passed: findings.length === 0, findings };
     },
+    preview: async (name: string, pose: Partial<Pose>, options: Preview = {}, animate = false) =>
+      preview(await openModel(name),checkPose(pose),options,animate),
+    compare: async (name: string, pose: Partial<Pose>, options: Preview, snapshot?: string, other?: string) => {
+      if (!!snapshot === !!other) throw new Error("Give one snapshot ID or one other character.");
+      const left = snapshot ? await all.snapshots.open(name,snapshot) : await openModel(other!);
+      const base = checkPose(pose);
+      return pair(await preview(left,base,options),await preview(await openModel(name),base,options));
+    },
+    snapshot: (name: string) => all.savingModel(async () => {
+      await openModel(name);
+      return all.snapshots.save(name);
+    }),
+    snapshots: (name: string) => all.snapshots.list(name),
+    restore: async (name: string, id: string) => {
+      const saved = await all.restore(name,id);
+      tell({ type: "models" });
+      tell({ type: "model", name, pictures: true });
+      return saved;
+    },
+    physics: (name: string, change: Partial<Model["rig"]["swing"]>) => all.savingModel(async () => {
+      const { dir, model } = await openModel(name);
+      if (!Object.keys(change).length) throw new Error("Choose hair, behind, soft, reactions or followThrough.");
+      const before = await all.snapshots.save(name);
+      model.rig.swing = { ...model.rig.swing, ...change };
+      await writeWhole(join(dir,"model.json"),JSON.stringify(checkModel(model)));
+      tell({type:"model",name});
+      return { physics:model.rig.swing, previous:before.id };
+    }),
     /** Show a pose on open pages, or let the character go again. */
     pose: async (name: string, pose: Partial<Pose> | null): Promise<void> => {
       await openModel(name);

@@ -3,6 +3,8 @@ import { readFile, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import * as z from "zod/v4";
 import { REDO_STEPS } from "../maker/pipeline/steps.ts";
+import { readAct, type Acts } from "../live/acts.ts";
+import { CUES, ACTS } from "../model/acting.ts";
 import { PARAMS } from "../model/params.ts";
 import { MAX_BYTES, readPicture } from "./characters.ts";
 import type { Commands, View } from "./commands.ts";
@@ -15,6 +17,19 @@ const agreedUsd = z.number().describe("The price in dollars you agree to, as get
 const pose = z.record(z.string(), z.number()).describe(`Numbers by setting; what is left out stays neutral. ${Object.entries(PARAMS).map(([p, r]) => `${p} ${r.min}..${r.max}`).join(", ")}. L is the character's own left side.`);
 const PAID = "Costs the person money: read the price from get_character first and pass it as agreedUsd. It starts the work and answers at once; ask get_character how it is going until job is null.";
 
+const physics = z.object({ followThrough:z.boolean().optional().describe("Body weight shifts, hair and fabric movement"), reactions:z.boolean().optional().describe("Expressive eyes, ears, mouth, breathing and tail"), hair:z.number().min(0).max(2).optional(), behind:z.number().min(0).max(2).optional(), soft:z.boolean().optional() });
+const preview = {
+  name, cue:z.enum(CUES).optional().describe("Try a conversational gesture privately. Left and right are screen directions."), pose:pose.optional(), expression:z.string().optional(), hold:z.string().optional(),
+  hands:z.object({img_left:z.string().optional(),img_right:z.string().optional()}).optional(),
+  outfit:z.string().nullable().optional().describe("Omit for current clothes, null for usual clothes"),
+  physics:physics.optional(), seconds:z.number().min(0).max(5).optional(),
+};
+const switchable = {
+  name, id:z.string().min(1).describe("ID from inspect_model"), on:z.boolean(),
+  seconds:z.number().positive().max(3600).optional().describe("Temporary duration when switching on"),
+};
+const snapshot = z.string().regex(/^[a-f0-9]{64}$/).describe("Snapshot ID from list_snapshots for this character");
+const shared = "Shared across live pages including OBS. The name checks availability, it does not isolate the action.";
 const TOOLS: Record<string, { about: string; input: z.ZodRawShape }> = {
   list_characters: { about: "List all characters: the ones being made, the finished models, and how much agents may still spend.", input: {} },
   get_character: { about: "Everything about one character being made: its stage, what was found on the sheet, prices, money spent, progress, problems, versions and pictures.", input: { id } },
@@ -37,11 +52,24 @@ const TOOLS: Record<string, { about: string; input: z.ZodRawShape }> = {
   undo: { about: "Go back to the version before this one. Free, but money that was spent stays spent.", input: { id } },
   redo: { about: "Bring back the version that was last undone. Free.", input: { id } },
   get_picture: { about: "Look at one picture of a character: refs/1.png is its sheet, the others are in the files list of get_character.", input: { id, picture: z.string().describe("For example drawings/1.png or parts/ears.png") } },
-  get_preview: { about: "Draw a finished character in a pose and look at the result. Nothing changes in the studio.", input: { name, pose: pose.optional() } },
+  inspect_model: { about:"List the model’s expressions, hand shapes, arm poses, outfits, props, tracking and physics settings.", input:{name} },
+  check_model_quality: { about:"Run the studio finish checks on all outfits. Returns findings with repair guides. Changes nothing.", input:{name} },
+  get_preview: { about:"Private PNG preview with optional expression, time, outfit, hands, arm pose and physics. No live changes.", input:preview },
+  preview_animation: { about:"Private animated WebP of an expression or arm pose, 2 seconds by default. No live changes.", input:{...preview,seconds:z.number().min(0.3).max(5).optional()} },
+  compare_models: { about:"Side by side PNG. On the left give a snapshot or another model, on the right is the named model. Same pose for both.", input:{...preview,snapshot:snapshot.optional(),other:name.optional()} },
+  snapshot_model: { about:"Save a private copy of the entire model folder. Identical copies share one ID.", input:{name} },
+  list_snapshots: { about:"List the saved copies of this model, newest first.", input:{name} },
+  restore_snapshot: { about:"Replace this model, including its tracking and wardrobe, from a saved copy. First saves the current model. Changes OBS.", input:{name,snapshot} },
+  adjust_physics: { about:"Save hair swing, tail swing (behind) or soft hair. Takes a snapshot first. Changes OBS.", input:{name,...physics.shape} },
+  set_expression: { about:"Switch a named expression on or off. "+shared, input:switchable },
+  set_hand_pose: { about:"Switch a drawn arm pose on or off, such as head. "+shared, input:switchable },
+  set_prop: { about:"Put on or remove a prop for this model. Changes OBS.", input:switchable },
+  set_outfit: { about:"Wear an outfit or return to usual clothes for this model. Changes OBS.", input:switchable },
+  trigger_action: { about:"Listen with a nod, nod once, look left/right on screen or at camera, wag, startle, vape, sleep or wake. Tracking takes priority over conversation cues. "+shared, input:{name, action:z.enum([...ACTS,"sleep","wake"])} },
   pose_character: { about: "Hold a finished character in a pose on the person's open studio page. Pass null to let it follow the face again. OBS is not affected.", input: { name, pose: pose.nullable() } },
   set_tracking: {
     about: "Change how a finished character follows the face. What is left out stays as it is. This also changes what OBS shows.",
-    input: { name, mirror: z.boolean().optional().describe("Move like a mirror"), smoothing: z.number().min(0).max(1).optional(), gain: z.record(z.string(), z.number()).optional().describe("Strength by setting name, 1 is normal") },
+    input: { name, mirror: z.boolean().optional().describe("Move like a mirror"), smoothing: z.number().min(0).max(1).optional(), gain: z.record(z.string(), z.number()).optional().describe("Merge strengths by setting name, 1 is normal. An empty object resets all gains") },
   },
 };
 
@@ -51,7 +79,7 @@ export function addTools(server: McpServer, call: Call): void {
 }
 
 const text = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] });
-const image = (png: Buffer): CallToolResult => ({ content: [{ type: "image", data: png.toString("base64"), mimeType: "image/png" }] });
+const image = (png: Buffer, mimeType = "image/png"): CallToolResult => ({ content: [{ type: "image", data: png.toString("base64"), mimeType }] });
 export const refusal = (why: string): CallToolResult => ({ ...text(why), isError: true });
 
 async function pictureAt(path: string): Promise<Buffer> {
@@ -65,7 +93,18 @@ async function pictureAt(path: string): Promise<Buffer> {
 }
 
 /** The tools, acting on the studio as an agent: with its own spending limit and without the person's rights. */
-export function runTool(commands: Commands): Call {
+export function runTool(commands: Commands, acts?: Acts): Call {
+  const perform = async (kind: string, a: { name:string; id?:string; on?:boolean; seconds?:number }) => {
+    if (!acts) return refusal("Live controls require the studio server.");
+    const info = await commands.inspect(a.name);
+    const choices = kind === "expression" ? info.expressions : kind === "pose" ? info.poses : null;
+    if (choices && !choices.some(c => c.id === a.id)) return refusal("Unknown choice. Check inspect_model.");
+    if (kind === "vape" && !info.features.vape) return refusal("This character has no vape.");
+    if (a.seconds !== undefined && !a.on) return refusal("A duration only applies when switching on.");
+    const action = kind === "wake" || kind === "sleep" ? { do:"sleep", on:kind === "sleep" } : { ...a, do:kind };
+    await acts.run(readAct(action));
+    return text({ ok:true, scope:kind === "outfit" || kind === "prop" ? a.name : "shared live session" });
+  };
   const plain = (v: View) => text({ ...v, files: v.files.map((f) => f.split("?")[0]) });
   const run: Record<string, (a: any) => Promise<CallToolResult>> = {
     list_characters: async () => {
@@ -93,7 +132,20 @@ export function runTool(commands: Commands): Call {
     undo: async (a) => plain(await commands.undo(a.id)),
     redo: async (a) => plain(await commands.redoUndone(a.id)),
     get_picture: async (a) => image(await commands.picture(a.id, a.picture)),
-    get_preview: async (a) => image(await commands.preview(a.name, a.pose ?? {})),
+    inspect_model: async a => text(await commands.inspect(a.name)),
+    check_model_quality: async a => text(await commands.quality(a.name)),
+    get_preview: async a => image(await commands.preview(a.name,a.pose ?? {},a)),
+    preview_animation: async a => image(await commands.preview(a.name,a.pose ?? {},a,true),"image/webp"),
+    compare_models: async a => image(await commands.compare(a.name,a.pose ?? {},a,a.snapshot,a.other)),
+    snapshot_model: async a => text(await commands.snapshot(a.name)),
+    list_snapshots: async a => text(await commands.snapshots(a.name)),
+    restore_snapshot: async a => text(await commands.restore(a.name,a.snapshot)),
+    adjust_physics: async ({name,...settings}) => text(await commands.physics(name,settings)),
+    set_expression: a => perform("expression",a),
+    set_hand_pose: a => perform("pose",a),
+    set_prop: a => perform("prop",a),
+    set_outfit: a => perform("outfit",a),
+    trigger_action: a => perform(a.action,a),
     pose_character: async (a) => {
       await commands.pose(a.name, a.pose);
       return text(a.pose ? "The character holds this pose on open studio pages." : "The character follows the face again.");

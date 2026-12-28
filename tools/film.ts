@@ -17,6 +17,7 @@ import { createMoods, expressionsOf } from "../src/model/moods.ts";
 import { wearing } from "../src/model/outfits.ts";
 import { clampPose, neutral } from "../src/model/params.ts";
 import { createSwing } from "../src/model/physics.ts";
+import { createReactions } from "../src/model/reactions.ts";
 import { createStanding } from "../src/model/standing.ts";
 import { loadTextures, renderParts } from "../src/studio/render.ts";
 
@@ -111,20 +112,23 @@ const PLACE = 1190;
 const AROUND = 160;
 
 // He lives at 60 steps a second, as in the studio, from the first second on. So every part of the film fits the next.
-const idle = createIdle(random), standing = createStanding(random), moods = createMoods(), swing = createSwing(), acting = createActing();
+const idle = createIdle(random), standing = createStanding(random), moods = createMoods(), swing = createSwing(), acting = createActing(), reactions = createReactions();
+const trails = raw.rig.swing.followThrough ?? raw.rig.alive?.acts ?? false, reacts = raw.rig.swing.reactions ?? raw.rig.alive?.acts ?? false;
 const looks = expressionsOf(raw), DT = 1 / 60;
 let ticks = -120;
 function live() {
   const t = ticks++ / 60, now = (at: number) => Math.abs(t - at) < DT / 2, look = looks.find((e) => e.id === latest(board.looks, t)?.[1]) ?? null;
   if (board.startles.some(now)) acting.startle();
   if (board.wags.some(now)) acting.wag();
-  let pose = standing.step(idle.step(neutral(), DT, false), DT, { expression: look !== null });
+  let pose = standing.step(idle.step(neutral(), DT, false), DT, { followThrough: trails, expression: look !== null });
   const line = board.says.find(([from, to]) => t >= from && t < Math.min(to - 0.35, from + 0.25 + (to - from) * 0.75));
   if (line) pose.ParamMouthOpenY = Math.max(pose.ParamMouthOpenY, 0.5 * smooth((t - line[0]) / 0.1) * clamp(0.45 + 0.6 * Math.sin(t * 21) + 0.35 * Math.sin(t * 13.3)));
   const shake = board.shakes.find(([from, to]) => t >= from && t < to);
   if (shake) { const u = t - shake[0]; pose.ParamAngleX += 18 * Math.sin(u * 7.5) * smooth(u / 0.25) * smooth((shake[1] - t) / 0.4); }
   pose = acting.step(moods.step(clampPose(pose), look, DT, raw.rig.alive?.acts), DT);
-  return { pose, swing: { ...swing.step(pose, DT, acting.joy(), raw.rig.swing.soft), looks: moods.shares() } };
+  const response = reacts ? reactions.step(pose, DT, null, null, false, raw.rig.screen === undefined) : null;
+  if (response) pose = response.pose;
+  return { pose, swing: { ...swing.step(pose, DT, acting.joy(), raw.rig.swing.soft, reacts, trails), detail: response?.detail, looks: moods.shares() } };
 }
 type Moment = ReturnType<typeof live>;
 

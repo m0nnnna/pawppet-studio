@@ -12,9 +12,10 @@ import { besideScreen, type Pose } from "../src/model/params.ts";
 import { wearing } from "../src/model/outfits.ts";
 import type { Prop } from "../src/model/props.ts";
 import { createVaping } from "../src/model/vaping.ts";
+import { createReactions } from "../src/model/reactions.ts";
 import { createSwing } from "../src/model/physics.ts";
 import { createStanding } from "../src/model/standing.ts";
-import { createSpeech } from "../src/model/speech.ts";
+import { createSpeech, lipPressure } from "../src/model/speech.ts";
 import { bodyPose, createSmoother, frameToPose, type FaceFrame } from "../src/model/tracking.ts";
 import type { ClientMessage, LiveMessage } from "../src/live/messages.ts";
 import { createRenderer, type Images, type Renderer } from "./gl.ts";
@@ -90,7 +91,7 @@ export async function createStage(canvas: HTMLCanvasElement, name: string, onErr
   let renderer: Renderer = createRenderer(canvas, worn, images);
   let tracking = model.tracking, face: FaceFrame | null = null, zero: FaceFrame | null = null, body: BodyFrame | null = null, bodyZero: BodyFrame | null = null, hand: Pose | null = null, shapes: Hands = {};
   let last = 0, request = 0, disposed = false, reading = 0, repaint = false;
-  const smoother = createSmoother(), speech = createSpeech(), idle = createIdle(), swing = createSwing(), leaning = createLean(), arms = createArms(), holding = createHold(), life = createLife(), standing = createStanding(), moods = createMoods(), mousing = createMousing(), acting = createActing(), vaping = createVaping(), resting = createHolding();
+  const smoother = createSmoother(), speech = createSpeech(), idle = createIdle(), swing = createSwing(), reactions = createReactions(), leaning = createLean(), arms = createArms(), holding = createHold(), life = createLife(Math.random, model.rig.alive?.pace), standing = createStanding(), moods = createMoods(), mousing = createMousing(), acting = createActing(), vaping = createVaping(), resting = createHolding();
   let mood: string | null = null, hold: string | null = null, raised = false, wanted: [number, number] | null = null;
 
   const frame = (now: number) => {
@@ -101,23 +102,26 @@ export async function createStage(canvas: HTMLCanvasElement, name: string, onErr
     // A hand in front of the face hides it, but the character keeps its expression for a moment.
     const shown = holding.step(face, (model.rig.arms ?? model.rig.holds) !== undefined && body?.arms?.covers === true, seconds);
     const followed = smoother.step(shown ? frameToPose(shown, zero, tracking, lean) : lean && bodyPose(tracking, lean), tracking.smoothing, seconds, shown === null);
-    const limbs = arms.step(body, model.rig.arms, tracking.mirror, tracking.smoothing, seconds);
-    const { alive, screen } = worn.rig, expression = expressionsOf(model).find((e) => e.id === mood) ?? null, calm = idle.step(worn.rig.speaks ? speech.step(followed, seconds) : followed, seconds, shown !== null, lean?.share);
+    const { alive, screen } = worn.rig, expression = expressionsOf(model).find((e) => e.id === mood) ?? null, calm = idle.step(worn.rig.speaks ? speech.step(followed, seconds, lipPressure(shown, zero)) : followed, seconds, shown !== null, lean?.share);
     const lively = alive ? life.step(calm, seconds, shown !== null, screen, expression !== null, alive.typing, alive.acts) : calm;
-    const stood = alive?.stands ? standing.step(lively, seconds, { tracked: shown !== null || lean !== null, quiet: acting.asleep() || raised, expression: expression !== null, arms: worn.rig.arms !== undefined }) : lively;
-    const shaped = moods.step(hand ?? { ...stood, ...limbs.pose }, expression, seconds, alive?.acts), acted = hand ? shaped : acting.step(shaped, seconds);
+    const followThrough = worn.rig.swing.followThrough ?? alive?.acts ?? false;
+    const stood = alive?.stands ? standing.step(lively, seconds, { followThrough, tracked: shown !== null || lean !== null, quiet: acting.asleep() || raised, expression: expression !== null, arms: worn.rig.arms !== undefined }) : lively;
+    const limbs = arms.step(body, worn.rig.arms, tracking.mirror, tracking.smoothing, seconds, stood);
+    const shaped = moods.step(hand ?? { ...stood, ...limbs.pose }, expression, seconds, alive?.acts), acted = acting.step(shaped, seconds, !!(hand || shown || lean || raised || hold));
     const asleep = acting.asleep();
     resting.choose(asleep ? null : hold);
-    const { pose: settled, hold: arm } = resting.step(acted, model.rig.holds, asleep ? undefined : body?.arms?.head, tracking.mirror, seconds);
+    const { pose: settled, hold: arm } = resting.step(hand ? shaped : acted, model.rig.holds, asleep ? undefined : body?.arms?.head, tracking.mirror, seconds);
     // With the hand at the head, nobody holds the mouse. It goes back to its place and waits.
     if ((raised = arm !== undefined)) mousing.key();
-    const { pose: meant, hands: held, vapour } = hand ? { pose: acted, hands: {}, vapour: undefined } : vaping.step(settled, model.rig.vape, seconds);
+    const { pose: meant, hands: held, vapour } = hand ? { pose: shaped, hands: {}, vapour: undefined } : vaping.step(settled, model.rig.vape, seconds);
     // Before the hair, so that it does not swing for a tilt that nobody sees.
-    const pose = besideScreen(meant, screen);
+    const enabled = (worn.rig.swing.reactions ?? alive?.acts ?? false) && !hand && !asleep;
+    const response = enabled ? reactions.step(meant, seconds, shown, zero, tracking.mirror, !screen && !lean && !raised) : null;
+    const pose = besideScreen(response?.pose ?? meant, screen);
     // A new size empties the canvas, so it waits until right before drawing. Otherwise the character would blink.
     if (wanted) [canvas.width, canvas.height] = wanted;
     wanted = null;
-    renderer.draw(deform(worn, pose, { ...swing.step(pose, seconds, hand ? 0 : acting.joy(), worn.rig.swing.soft), ...(alive && { keys: life.keys() }), ...(model.rig.mouse && { mouse: mousing.step(seconds) }), ...(vapour !== undefined && { vapour }), ...(arm && { hold: arm }), looks: moods.shares() }, hand ? shapes : { ...limbs.hands, ...held }));
+    renderer.draw(deform(worn, pose, { ...swing.step(pose, seconds, hand ? 0 : acting.joy(), worn.rig.swing.soft, enabled, followThrough, 1 - (lean?.share ?? 0)), detail: response?.detail, ...(alive && { keys: life.keys() }), ...(model.rig.mouse && { mouse: mousing.step(seconds) }), ...(vapour !== undefined && { vapour }), ...(arm && { hold: arm }), looks: moods.shares() }, hand ? shapes : { ...limbs.hands, ...held }));
   };
   request = requestAnimationFrame(frame);
 

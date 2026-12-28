@@ -129,7 +129,7 @@ export async function replaceModel(modelsDir: string, name: string): Promise<voi
 }
 
 /** Put the finished folder `.new-<name>` in the place of the model, or leave the old one there if that fails. */
-async function swapIn(modelsDir: string, name: string): Promise<void> {
+export async function swapIn(modelsDir: string, name: string): Promise<void> {
   const dir = join(modelsDir, name), old = join(modelsDir, `.old-${name}`);
   if (existsSync(dir)) {
     await rm(old, { recursive: true, force: true });

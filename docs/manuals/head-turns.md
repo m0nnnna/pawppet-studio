@@ -10,6 +10,7 @@ says how level the turns are, and how much anything stretches, folds or drags th
 
 - `--round` turns the whole head as one solid thing, in every direction, from the front drawing alone. Every point has a depth and goes where turning a round head takes it: the far ear, eye and cheek get
   narrower, the chin swings along, the back of the hair goes the other way, and the neck stays still. Looking up, the head tips back instead of going up. Use this one first.
+- `--deep` does the same as `--round`, tips the head further up and down, and lets chest and chin move along: see [round.md](round.md).
 - `--level` keeps the drawn turns, takes the lean out of them, and lets the head go equally far to both sides.
 - `--lower 28` sets the head 28 pixels lower, for a neck that is too long. `--lower 50,8` also goes 8 to the right, along a slanted neck.
 

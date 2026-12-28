@@ -72,6 +72,22 @@ to the running studio.
 The spending limit prevents mistakes, but it is not a lock. An agent that may run commands on your computer could use
 your key or the studio's pages without asking the tools.
 
+### Model backups
+
+In **Model backups**, choose **Save a copy** to save the whole model folder. The list is shared with MCP. Restore brings back the pictures, rig, clothes, props and tracking. The studio saves your current model first. A copy that fails verification cannot replace the model. If the current model is damaged, the studio keeps its files in a hidden `.damaged-…` folder for manual recovery.
+
+Undo, Redo and rebuilding a step also save hand edits before leaving a version. Returning to a version keeps the current tracking settings. Backups stay in `out/.snapshots/<name>/`, separate from the generator’s history and spending record. Identical folders share one entry. Keep that directory with the studio history when moving computers. Each changed model takes disk space. Back up the whole folder too: these copies are on the same computer.
+
+### Control an existing character with MCP
+
+Start with `list_characters` and `inspect_model`. Use the finished model’s name and the exact IDs it gives you.
+
+- `get_preview` returns a private PNG. `preview_animation` returns a short animated WebP. Try `{"name":"pip","expression":"happy","outfit":null}`. Optional inputs include `pose`, `hold`, `hands` (by `img_left` or `img_right`), `physics` and `seconds`. For movement try an expression or arm pose. No camera or microphone is involved.
+- `check_model_quality` checks every outfit. `compare_models` puts a snapshot or another model on the left and the current model on the right.
+- `snapshot_model`, `list_snapshots` and `restore_snapshot` use the same copies as **Model backups**. Use the full snapshot ID. `adjust_physics` saves a copy before changing hair, tail or soft hair. Use `set_tracking` for individual gains. An empty gain object resets them all.
+- `set_expression` and `set_hand_pose` control the shared live session, including OBS. The name checks that the character supports the ID. For example, `set_expression` with `{"name":"pip","id":"happy","on":true,"seconds":5}` smiles for five seconds. An arm pose needs a character that has one drawn. `trigger_action` runs wag, startle, vape, sleep or wake for the session.
+- `set_prop` and `set_outfit` change only the named character, including in OBS. They take the same on/off and duration controls. `pose_character` remains studio-only.
+
 ## Follow your face
 
 **Webcam.** Press **Webcam** and allow the camera. The pictures never leave the page. Keep the
@@ -207,3 +223,28 @@ For a character with arms (**Add arms**, then **Add hand shapes**, both under **
 **Arm poses** are for a character that has them drawn, such as a hand at its temple ([how](manuals/desk.md#an-arm-that-rests-in-a-pose)). The button or its key lifts the arm until you press it again.
 With **Arms and hands too** ticked, a pose at the head also goes up once your hand has been at your temple or on your head for half a second. It goes back when you type or lower your hand.
 A hand at your mouth or eyes does not count, nor does waving further away.
+
+### Eye, ear and speech reactions
+
+Models with acted expressions use these reactions automatically. No artwork or rig files need converting. Try a private preview with `{"name":"pip","expression":"happy","physics":{"reactions":true}}`. Change true to false to compare. To save a preference, use MCP `adjust_physics` with `{"name":"pip","reactions":false}` or true. The studio makes a backup before saving.
+
+The inside of the iris responds to smiles and wide eyes. Ears follow gaze and expression. Free-standing characters make small corrections between glances and breathe through their chest and neck. Tracking takes priority over automatic gaze. A one-sided smile lifts the corresponding lip corner, and stretching both lips widens the mouth without forcing a smile. These last two motions need the matching face tracking signals. Set neutral with your face relaxed to remove resting asymmetry.
+
+### Hair, clothes and shifting weight
+
+Characters with acted expressions also have follow-through by default. Hair ends trail a body lean and respond to a dip. Clothes with loose fabric have a second spring at the edge. A standing character shifts its weight slightly before stepping across and settling. Body tracking takes over from the automatic weight shift.
+
+Use MCP `adjust_physics` with `{"name":"pip","followThrough":false}` to switch just this movement off, or true to turn it back on. The setting is independent of reactions. Try `preview_animation` with `{"name":"pip","expression":"happy","physics":{"followThrough":true}}` to see an expression without changing the model or OBS.
+
+### Conversation cues
+
+Try `preview_animation` with `{"name":"pip","cue":"listen","seconds":5}` privately.
+For a live cue use `trigger_action` with `{"name":"pip","action":"listen"}`.
+This reaches **every connected live page**, including OBS. The name checks availability.
+
+- `listen` looks toward the viewer, raises the brows and gives one delayed nod. It eases back after 2.8 seconds.
+- `look_left`, `look_camera` and `look_right` hold a target for 2.2 seconds. Directions are from the viewer's seat.
+- `nod` acknowledges a point while keeping the current gaze.
+
+These are explicit cues. They do not listen to a microphone. Face or torso tracking, manual and held poses, sleep and startles take priority.
+Expressions still work during a cue. A frown softens the listening tilt. For a still preview use `get_preview` with the same cue and optional time in seconds.

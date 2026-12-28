@@ -5,6 +5,7 @@ import { fitOf } from "./props.ts";
 
 /** Sideways sway from -1 to 1: hair at image left, middle and image right, and whatever hangs behind the body. */
 export type Swing = {
+  detail?: import("./reactions.ts").Detail;
   hair: [number, number, number]; behind: number;
   /** The ends of the hair, which come after the rest. */
   tips?: [number, number, number];
@@ -18,12 +19,14 @@ export type Swing = {
   ears?: [number, number]; earLag?: number;
   /** How far the body is from where the pose wants it: turn, lean and tilt, in the pose's own units. */
   body?: [number, number, number];
+  /** How far the chest has turned after the head and come up, and how far the hips have turned, from -1 to 1. */
+  chest?: { turn: number; rise: number; hips: number };
   /** Hanging arms that trail behind the body, sideways from -1 to 1. */
   arms?: number;
   /** What dangles from the clothes, and from the head, sideways from -1 to 1. */
   charms?: [number, number];
   /** For a body in pieces: cloth, sideways from -1 to 1, and both arms, image left first: how far the shoulder, elbow, cuff and wrist turn, in degrees. */
-  loose?: { cloth: number[]; limbs: [number[], number[]] };
+  loose?: { cloth: number[]; hem?: number[]; limbs: [number[], number[]] };
   /** How far each joint of a long tail has swung, from the root to the tip. */
   tail?: number[];
   /** How much of a cloud of vapour has gone by, from 0 to 1. Left out without one. */
@@ -340,6 +343,42 @@ function bodyMotion({ rig, canvas }: Model, pose: Pose, { body: [ex, ey, ez] = [
   };
 }
 
+/** How far the front of the chest goes to a side as it turns, and up as the head looks up, in half widths of the head. */
+const CHEST = { turn: 0.21, rise: 0.06, hips: 0.17 };
+/**
+ * The chest turns on the spot, like a barrel: its front goes to the side, and the shoulders stay where they are. So nothing leans, and the head on top does not
+ * notice. It starts below the collar, and the hips turn less. The lowest edge of the picture holds still.
+ */
+function chestMotion({ rig }: Model, { chest }: Swing): Move | null {
+  const amount = rig.depth?.body; if (!amount || !chest || (!chest.turn && !chest.rise && !chest.hips)) return null;
+  const { cy, rx, ry } = rig.head, [px, py] = rig.bodyPivot, own = rig.depth?.chest, chin = own?.from ?? cy + ry, half = own?.half ?? 2.1 * rx, unit = own ? half / 2.1 : rx, waist = chin + 0.5 * (py - chin);
+  return (x, y) => {
+    const round = Math.cos((Math.PI / 2) * Math.min(1, Math.abs(x - px) / half)), on = smooth((y - chin) / (0.9 * ry)) * smooth((py - y) / (0.3 * (py - chin)));
+    const low = smooth((y - chin - 0.6 * ry) / (waist - chin)), by = amount * unit * round * on;
+    return [x + by * (CHEST.turn * chest.turn * (1 - low) + CHEST.hips * chest.hips * low), y - by * CHEST.rise * chest.rise * (1 - low)];
+  };
+}
+
+/** How far the chin drops with a wide open mouth, in half heights of the head, and how far mouth and chin go to a side, in half widths. */
+const JAW = { drop: 0.075, mouth: 0.1, chin: 0.07 };
+/** The chin goes along with the mouth. Cheeks, nose and everything above the lips stay. */
+function jaw({ rig }: Model, pose: Pose, aside: number): Move | null {
+  const amount = rig.depth?.jaw, line = rig.mouthLine, open = mouthHeight(pose.ParamMouthOpenY);
+  if (!amount || line === undefined || (!open && !aside)) return null;
+  const { cx, cy, rx, ry } = rig.head, middle = rig.mouthMiddle?.[1] ?? cx, long = cy + ry - line;
+  return (x, y) => {
+    const share = amount * smooth((y - line) / long) * (1 - smooth((Math.abs(x - middle) / rx - 0.3) / 0.55));
+    return share ? [x + share * JAW.chin * rx * aside, y + share * JAW.drop * ry * open] : [x, y];
+  };
+}
+
+/** On a diagonal the chin of a tipped head leads and its crown trails. For heads whose drawn turns are this round. */
+const DIAGONAL = 0.4;
+function corner({ rig: { depth, head } }: Model, pose: Pose): Move | null {
+  const by = (depth?.head ?? 0) * DIAGONAL * Math.sin(rad(pose.ParamAngleX * 0.83)) * Math.sin(rad(pose.ParamAngleY * 0.67));
+  return by ? (x, y) => [x + by * (y - head.cy), y] : null;
+}
+
 /** Arms hang from the shoulders. They are part of the body's picture, so the swing fades in away from the chest. */
 function dangle({ rig, canvas, parts }: Model, { arms = 0 }: Swing): Move | null {
   if (!arms) return null;
@@ -353,7 +392,11 @@ function drape({ rig: { bodyPivot: [middle] } }: Model, { moves }: Part, { loose
   const { from, to, spring, far, lift = 0, ripple = 0 } = moves.cloth, all = loose?.cloth ?? [], swung = all[spring % (all.length || 1)] ?? 0, tall = to - from, breeze = wind ?? 0;
   return (x, y) => {
     const down = Math.min(1.2, Math.max(0, (y - from) / tall)), side = (x - middle) / tall, fold = wind === undefined ? 0 : ripple * down * down;
-    return [x + far * swung * down ** 1.6 + fold * Math.sin(x / 38 + breeze * 1.7), y - lift * swung * side * down * down + 0.6 * fold * Math.sin(x / 45 - breeze * 1.3)];
+    const hem = loose?.hem, tip = hem?.[spring % hem.length] ?? swung;
+    const bend = swung + 0.72 * smooth(down) * (tip - swung);
+    const wave = hem ? 1.7 * down + 0.6 * (tip - swung) : 0;
+    return [x + far * bend * down ** 1.6 + fold * Math.sin(x / 38 + breeze * 1.7 - wave),
+      y - lift * bend * side * down * down + 0.6 * fold * Math.sin(x / 45 - breeze * 1.3 + wave)];
   };
 }
 
@@ -730,8 +773,13 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
     ...(nods(part) ? [{ side: along, share: Math.abs(pose.ParamAngleY) / DRAWN_ANGLE, ...turnedOf(part)![along]! }] : []),
   ];
   const calculated = headMotion(model, pose), nodding = sharedNod(model, pose, false), drawnNod = sharedNod(model, pose, true);
-  const head = (part: Part) => (nods(part) ? drawnNod : turns(part) ? nodding : calculated)(part);
-  const body = bodyMotion(model, pose, swing);
+  const cornered = corner(model, pose), head = (part: Part): Move => {
+    const move = (nods(part) ? drawnNod : turns(part) ? nodding : calculated)(part);
+    return cornered && nods(part) && part.role !== "neck" ? (x, y, shift) => { const to = cornered(x, y); return move(to[0], to[1], shift); } : move;
+  };
+  const body = bodyMotion(model, pose, swing), turnedChest = chestMotion(model, swing);
+  /** What sits on the chest, instead of on the neck. */
+  const torso: Move = turnedChest ? (x, y) => { const to = turnedChest(x, y); return body(to[0], to[1]); } : body;
   const holding = swing.hold && swing.hold.up > 0 ? model.rig.holds?.find((h) => h.id === swing.hold!.id) : undefined, waiting = new Set(model.rig.holds?.flatMap((h) => (h === holding ? [] : [h.arm, ...(h.second ? [h.second.arm] : []), ...h.shows])));
   /** The hand of the arm that is up goes along with the head it rests at, and so with the body under it. */
   const heldArm = (): Move => {
@@ -769,6 +817,18 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
     }
     if (part.role === "body") return model.rig.arms || model.rig.screen ? shrug(model, pose) : dangle(model, swing);
     if (part.role === "behind_body") return model.rig.tail ? null : wag(model, part, swing);
+    if (part.role === "face" || part.role === "shade") {
+      const drops = jaw(model, pose, swing.detail?.aside ?? 0);
+      if (part.role === "shade" || !(pose.ParamCheek > 0)) return drops;
+      // A small outward push below the eyes. The mouth, chin and neck stay put.
+      const { cx, cy, rx } = model.rig.head, puff = 0.055 * rx * pose.ParamCheek;
+      return (x, y) => {
+        const u = (x - cx) / rx, v = (y - cy) / ry;
+        const weight = smooth((Math.abs(u) - 0.18) / 0.58) * smooth((v - 0.12) / 0.34) * smooth((0.95 - v) / 0.4);
+        const to = drops?.(x, y) ?? [x, y];
+        return [to[0] + Math.sign(u) * puff * weight, to[1]];
+      };
+    }
     if (part.role === "mouth") return lips(model, pose, part, mouth !== null);
     if (part.role === "mouth_state") return opening(model, pose, part);
     if (part.role === "ear" && part.side) return perk(model, part, pose, swing);
@@ -840,7 +900,7 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
     if (wears) {
       const { prop: { follows }, fit } = wears, twitch = own(part), at = (x: number, y: number) => { if (!twitch) return fit.place(x, y); const to = twitch(x, y); return fit.place(to[0], to[1]); };
       if (follows === "scene") return at;
-      if (follows === "body") return (x, y) => { const to = at(x, y); return body(to[0], to[1]); };
+      if (follows === "body") return (x, y) => { const to = at(x, y); return torso(to[0], to[1]); };
       const carried = head({ ...part, role: "plain" }); // ear tips go where their cap goes
       return (x, y, shift) => { const on = at(x, y), to = carried(on[0], on[1], shift); return body(to[0], to[1]); };
     }
@@ -854,14 +914,40 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
     const arm = armOf(part);
     if (arm) {
       const bent = arm[part.role === "upper_arm" ? "upper" : part.role === "forearm" ? "fore" : "hand"];
-      return (x, y) => { const to = bent(x, y); return body(to[0], to[1]); };
+      return (x, y) => { const to = bent(x, y); return torso(to[0], to[1]); };
     }
     if (part.moves?.limb) {
       const raise = shrug(model, pose);
-      return hang(part.moves.limb, raise ? (x, y) => { const to = raise(x, y); return body(to[0], to[1]); } : body, swing);
+      return hang(part.moves.limb, raise ? (x, y) => { const to = raise(x, y); return torso(to[0], to[1]); } : torso, swing);
     }
-    const alone = own(part);
-    if (part.role === "body" || part.role === "behind_body") return heldAtEdges(model, alone ? (x, y) => { const to = alone(x, y); return body(to[0], to[1]); } : body, part.role === "body" ? 0.15 : 0.07);
+    const base = own(part), detail = swing.detail;
+    let alone = base;
+    if (detail && part.role === "iris" && detail.pupil) {
+      // Expand the inner rings only. The iris rim, clipping mask and catchlight stay put.
+      const { x: bx, y: by, w, h } = part.box;
+      alone = (x, y) => {
+        const dx = x - bx - w / 2, dy = y - by - h / 2;
+        const k = 0.21 * detail.pupil * smooth(1 - 4 * ((dx / w) ** 2 + (dy / h) ** 2));
+        const u = x + dx * k, v = y + dy * k;
+        return base ? base(u, v) : [u, v];
+      };
+    }
+    if (detail && (detail.smirk || detail.stretch || detail.aside) && (part.role === "mouth_state" || part.role === "mouth") && model.rig.mouthLine !== undefined) {
+      const line = model.rig.mouthLine, { rx } = model.rig.head;
+      const center = model.rig.mouthSizes?.[part.state ?? "closed"]?.[0] ?? part.box.x + part.box.w / 2;
+      // Release the nose layer as the closed line folds or a large turn compresses it.
+      const closed = (1 - parted(pose.ParamMouthOpenY)) * (1 - smooth((pose.ParamMouthForm - SMILES) / (SMILED - SMILES)));
+      const front = 1 - smooth(Math.abs(pose.ParamAngleX) / 24);
+      alone = (x, y) => {
+        const [u, v] = base ? base(x, y) : [x, y];
+        const weight = part.role === "mouth" ? closed * front * smooth((v - line + 0.09 * ry) / (0.08 * ry)) : 1;
+        const corner = Math.min(1, Math.max(-1, (u - center) / (0.16 * rx)));
+        return [u + weight * ((u - center) * 0.16 * detail.stretch + JAW.mouth * rx * (model.rig.depth?.jaw ?? 0) * (detail.aside ?? 0)), v - weight * corner * 0.035 * ry * detail.smirk];
+      };
+    }
+    // A tail hangs behind the hips, so it does not go along with their front.
+    const carries = part.role === "body" ? torso : body;
+    if (part.role === "body" || part.role === "behind_body") return heldAtEdges(model, alone ? (x, y) => { const to = alone(x, y); return carries(to[0], to[1]); } : carries, part.role === "body" ? 0.15 : 0.07);
     if (part.role === "neck") {
       // The lower part of the drawing is chest and shoulders, which stay with the clothes around them. A model can say where its shoulders begin.
       // Otherwise someone at a screen has them below the neck's own width, and seen from the front they start under the collar. There a drawn turn
@@ -871,7 +957,8 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
       const settles = (y: number) => (known !== null ? smooth((y - top) / known) : smooth((y - bends) / Math.max(1, collar - bends)));
       return (x, y, [dx, dy] = NONE) => {
         const [hx, hy] = lean(x, y), t = settles(y), turned = known !== null ? 1 : 1 - smooth((y - chin) / (collar - chin));
-        return body(hx + (x - hx) * t + dx * turned, hy + (y - hy) * t + dy * turned);
+        const [bx, by] = turnedChest?.(x, y) ?? [x, y];
+        return body(hx + (x - hx) * t + dx * turned + bx - x, hy + (y - hy) * t + dy * turned + by - y);
       };
     }
     const turned = head(part);

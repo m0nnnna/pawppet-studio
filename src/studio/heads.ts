@@ -81,6 +81,12 @@ type Layer = keyof typeof LAYERS;
  * eyes leaves a long bare neck. These are the same two numbers for that, and they are the same for all that is in front, or the face would slide.
  */
 const TIPS = { back: [-0.15, 0], front: [0.4, 0.28] } as const;
+/**
+ * The same for a head with `rig.depth.head`, which tips further. How far things go up or down in a full tip, in half widths of the head: most at the eyes, and less below and above
+ * them, by `below` and `above` for every half width further. What opens up, below the eyes when it looks up and above them when it looks down, may only open a little, or it stretches.
+ * What closes may close more, and that is what shows. Looking up starts from the `chin`, which has to stay near the collar. `across`: less at the sides, so the line of the eyes curves.
+ */
+const DEEP = { eyes: -0.2, round: 0.3, up: { chin: 0.09, below: 0.088, above: 0.18 }, down: { most: 0.23, below: 0.12, above: 0.075 }, across: 0.075, back: 0.08 } as const;
 /** How gently it falls away around the middle, to a side and up or down. */
 const ROUND = [0.4, 0.6];
 const layerOf = (p: Part): Layer =>
@@ -116,6 +122,7 @@ export function roundTurns(model: Model): Model {
   const all = model.parts.filter((p) => LOOKS.every((l) => p.turned?.[l])), middle = ({ box }: Part) => [box.x + box.w / 2, box.y + box.h / 2], face = features(model);
   if (!face || !all.some(isTop)) return model;
   const { l, r, m, slant, c, s, on, aside } = face, { head: { rx, ry }, mouthLine: line, mouthMiddle } = model.rig, drawn = drawnAside(model), back = drawn && (drawn === "left" ? "right" : "left");
+  const deeper = model.rig.depth?.head ?? 0, chin = on(model.rig.head.cx, model.rig.head.cy + ry)[1];
   /** How far in front a layer is, and how steep, when the face turns back toward you. */
   const deep = (layer: Layer, t: number) => { const far = Math.hypot(t - aside, ROUND[0]); return [(layer === "mouth" ? BACK.nose : BACK.front) - BACK.falls * (far - ROUND[0]), (-BACK.falls * (t - aside)) / far]; };
   /** A mouth is drawn level, also on a face that leans. As the face comes round, it gets in line with the eyes. A nose in the same picture stays. */
@@ -132,6 +139,14 @@ export function roundTurns(model: Model): Model {
       if (p.role !== "neck") for (let i = 0; i < v.length; i += 2) {
         const at = on(v[i], v[i + 1]), from = held ?? at;
         const [depth, steep] = look === back && layer !== "back" ? deep(layer, from[axis]) : [front(layer, from[axis], axis), slope(layer, from[axis], axis)];
+        if (axis && deeper) {
+          const [t, u] = from, a = Math.hypot(t, ROUND[1]), far = (v: number) => Math.hypot(v - DEEP.eyes, DEEP.round) - DEEP.round, falls = DEEP[look as "up" | "down"][u < DEEP.eyes ? "above" : "below"];
+          const most = look === "up" ? DEEP.up.chin + DEEP.up.below * far(chin) : DEEP.down.most, steepness = (falls * (u - DEEP.eyes)) / Math.hypot(u - DEEP.eyes, DEEP.round);
+          const goes = layer === "back" ? -DEEP.back : most - falls * far(u) - DEEP.across * (a - ROUND[1]) - steepness * (at[1] - u) * (p.role === "ear" ? 0.3 : 1) - ((DEEP.across * t) / a) * (at[0] - t);
+          const down = rx * (deeper * (look === "up" ? -1 : 1) * goes + (1 - deeper) * sin * (depth + steep * (at[1] - u)));
+          offsets[i] = Math.round(-s * down * 100) / 100 + 0; offsets[i + 1] = Math.round(c * down * 100) / 100 + 0;
+          continue;
+        }
         const by = rx * (from[axis] * less + sin * depth + (at[axis] - from[axis]) * (less + sin * steep));
         offsets[i] = Math.round(by * (axis ? -s : c) * 100) / 100 + 0; offsets[i + 1] = Math.round(by * (axis ? c : s) * 100) / 100 + 0;
         if (look === back && layer === "mouth") offsets[i + 1] = Math.round((offsets[i + 1] + inLine(p, v[i], v[i + 1])) * 100) / 100;

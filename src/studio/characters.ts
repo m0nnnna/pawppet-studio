@@ -6,7 +6,8 @@ import type { Findings } from "../maker/pipeline/parts.ts";
 import { Run } from "../maker/pipeline/run.ts";
 import type { RedoStep } from "../maker/pipeline/steps.ts";
 import { oneAtATime, writeWhole } from "../files.ts";
-import { replaceModel } from "./import.ts";
+import { replaceModel, swapIn } from "./import.ts";
+import { Snapshots, verifyModel } from "./snapshots.ts";
 
 export type Stage = "sheet" | "findings" | "drawing" | "making" | "done";
 export type By = "person" | "agent";
@@ -26,7 +27,7 @@ export type Character = {
   accepted: number | null;
   limitUsd: number;
   job: Job | null;
-  versions: { n: number; what: string; at: string }[];
+  versions: { n: number; what: string; at: string; snapshot?: string }[];
   version: number | null;
   /** The model folder with this name was made from this character. */
   ours?: boolean;
@@ -53,6 +54,7 @@ export async function readPicture(file: Buffer): Promise<Buffer> {
 const copy = (from: string, to: string) => cp(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE });
 
 export class Characters {
+  readonly snapshots: Snapshots;
   private outDir: string;
   private modelsDir: string;
   private creating = oneAtATime();
@@ -60,6 +62,7 @@ export class Characters {
   readonly savingModel = oneAtATime();
   private queues = new Map<string, ReturnType<typeof oneAtATime>>();
   constructor(outDir: string, modelsDir: string) {
+    this.snapshots = new Snapshots(outDir, modelsDir);
     this.outDir = outDir;
     this.modelsDir = modelsDir;
   }
@@ -126,6 +129,25 @@ export class Characters {
     });
   }
 
+  /** The saved build may predate later hand edits. Pin the actual folder to the current version. */
+  async pin(c: Character) {
+    const current = c.versions.find(v => v.n === c.version);
+    if (current && existsSync(join(this.modelsDir,c.name,"model.json")))
+      current.snapshot = (await this.snapshots.save(c.name)).id;
+  }
+
+  /** A restore cannot share the staging folder with an ongoing rebuild. */
+  async restore(name: string, id: string) {
+    const owner = (await this.list()).find(c => c.name === name);
+    const run = () => this.savingModel(() => this.snapshots.restore(name,id));
+    if (!owner) return run();
+    return this.queue(owner.id)(async () => {
+      const current = await this.get(owner.id);
+      if (current.job || current.restoring) throw new Error("Finish or undo the current job first.");
+      return run();
+    });
+  }
+
   /** Remember how the character is now. Versions that were undone make way. */
   keepVersion(id: string, what: string): Promise<Character> {
     return this.update(id, async (c) => {
@@ -145,29 +167,45 @@ export class Characters {
    * other version is in place. The model keeps the tracking settings it has now.
    */
   useVersion(id: string, choose: (c: Character) => number): Promise<Character> {
-    return this.queue(id)(async () => {
+    return this.queue(id)(() => this.savingModel(async () => {
       const c = await this.get(id);
       if (c.job?.state === "running") throw new Error("This character is already being worked on.");
       const n = choose(c);
-      if (!c.versions.some((v) => v.n === n)) throw new Error("There is no such version");
-      // Written down first, so that a crash halfway is finished on the next start.
+      const target = c.versions.find(v => v.n === n);
+      if (!target) throw new Error("There is no such version");
+      if (c.restoring && c.restoring !== n) throw new Error("Restart the studio to finish restoring first.");
+      if (!c.restoring) await this.pin(c);
+      const dir = join(this.outDir, id), from = join(dir, "versions", String(n));
+      const source = target.snapshot ? (await this.snapshots.open(c.name,target.snapshot)).dir : join(from,"model");
+      const fresh = join(this.modelsDir, `.new-${c.name}`);
+      await rm(fresh, { recursive: true, force: true });
+      await copy(source,fresh);
+      const restored = await verifyModel(fresh);
+      // Do not merge the older version's expressions or props over hand-edited artwork.
+      const current = join(this.modelsDir,c.name,"model.json");
+      if (target.snapshot && existsSync(current)) {
+        const tracking = JSON.parse(await readFile(current,"utf8")).tracking;
+        if (JSON.stringify(restored.tracking) !== JSON.stringify(tracking)) {
+          restored.tracking = tracking;
+          await writeWhole(join(fresh,"model.json"), JSON.stringify(restored));
+          await verifyModel(fresh);
+        }
+      }
+      // Persist both the outgoing snapshot and the target before touching the run.
       c.restoring = n;
       await this.save(c);
-      const dir = join(this.outDir, id), from = join(dir, "versions", String(n));
       for (const name of DERIVED) {
         await rm(join(dir, name), { recursive: true, force: true });
         if (existsSync(join(from, "run", name))) await copy(join(from, "run", name), join(dir, name));
       }
-      const fresh = join(this.modelsDir, `.new-${c.name}`);
-      await rm(fresh, { recursive: true, force: true });
-      await copy(join(from, "model"), fresh);
-      await this.savingModel(() => replaceModel(this.modelsDir, c.name));
+      if (target.snapshot) await swapIn(this.modelsDir,c.name);
+      else await replaceModel(this.modelsDir,c.name);
       c.version = n;
       c.job = null;
       delete c.restoring;
       await this.save(c);
       return c;
-    });
+    }));
   }
 
   /** Finish what a crash cut off. */

@@ -65,6 +65,52 @@ function Versions({ view, canPay }: { view: View; canPay: boolean }) {
   </section>;
 }
 
+/** Private copies also work for models that were imported without a build history. */
+function Snapshots({ name }: { name: string }) {
+  const { busy, error, ask } = useAsk();
+  const [copies, setCopies] = useState<{ id: string; at: string }[]>([]);
+  const [selected, choose] = useState(""), [message, say] = useState("");
+  const url = `/api/models/${name}/snapshots`;
+  const refresh = async (wanted = "") => {
+    const list = await call<typeof copies>(url);
+    setCopies(list);
+    choose(wanted || list[0]?.id || "");
+  };
+  const save = () => ask(async () => {
+    say("");
+    const saved = await call<{ id: string }>(url, "POST", {});
+    await refresh(saved.id);
+    say("Saved on this computer. Identical copies share one entry.");
+  });
+  const restore = () => ask(async () => {
+    if (!window.confirm(`Restore this copy of ${name}, including tracking and outfits? The studio will save the current model first. OBS will see the change.`)) return;
+    say("");
+    const saved = await call<{ previous: string | null }>(url + "/restore", "POST", { id: selected });
+    const damaged = saved.previous?.startsWith(".damaged-");
+    await refresh(damaged ? "" : saved.previous ?? "");
+    say(damaged ? "Restored. The damaged files were kept in the backup folder." :
+      saved.previous ? "Restored. The previous model is selected in case you want to go back." : "Restored.");
+  });
+  return <section>
+    <details onToggle={e => { if (e.currentTarget.open) void ask(() => refresh()); }}>
+      <summary>Model backups</summary>
+      <p className="hint">Save the whole model folder, including drawings, outfits and tracking. These copies stay on this computer.</p>
+      <div className="buttons">
+        <button disabled={busy} onClick={save}>Save a copy</button>
+        <button disabled={busy} onClick={() => ask(() => refresh())}>Refresh</button>
+      </div>
+      {copies.length > 0 && <div className="buttons down">
+        <select aria-label="Saved model" disabled={busy} value={selected} onChange={e => { choose(e.target.value); say(""); }}>
+          {copies.map(c => <option key={c.id} value={c.id}>{new Date(c.at).toLocaleString()} · {c.id.slice(0,8)}</option>)}
+        </select>
+        <button disabled={busy || !selected} onClick={restore}>Restore copy</button>
+      </div>}
+      {message && <p role="status" className="hint">{message}</p>}
+      {error && <p className="bad" role="alert">{error}</p>}
+    </details>
+  </section>;
+}
+
 /** The folder with this one character, the app and a README, for whoever it was made for. */
 function Deliver({ name }: { name: string }) {
   const { busy, error, ask } = useAsk(), [made, setMade] = useState<{ dir: string; missing: string[] } | null>(null);
@@ -155,6 +201,7 @@ export function Studio() {
           <p className="hint">Add it as a Browser source. The background is see-through. With the webcam, keep this page or the <a href="/tracker" target="_blank">small tracker page</a> {worksHidden ? "open" : "visible"}.</p>
         </section>}
 
+        {name && <Snapshots key={name} name={name} />}
         {name && <Deliver key={`deliver-${name}`} name={name} />}
 
         {view && <Versions key={view.id} view={view} canPay={Boolean(setup?.key)} />}

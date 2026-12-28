@@ -39,9 +39,10 @@ const HELP = `Usage: npm run studio -- <command>
         Draw its expressions and how far its charms swing, the whole picture each time.
   alive <model> [settings.json]
         Make it move by itself, with its own charms and expressions. Without a file, show what it has now. See docs/alive.md.
-  head <model> [--level] [--round] [--lower 10]
+  head <model> [--level] [--round] [--deep] [--lower 10]
         Say how far the head tips over when it turns to a side. --level takes that out, and lets it go equally far to both. Free.
         --round makes the whole head turn as one solid thing, in every direction, from one drawing.
+        --deep does that too, tips the head further up and down, lets the chest turn after it, and the chin go along with the mouth.
         --lower sets the head that many pixels lower on the body, for a neck that is too long. "--lower 50,8" also sets it 8 to the right. Again goes lower still, and "--lower=-8" goes 8 up.
   finish <model>
         Say what is not good enough yet: soft drawings, eyes, hair, head turns, neck and joints, in everything it can wear. Changes nothing. Free.
@@ -54,6 +55,7 @@ const HELP = `Usage: npm run studio -- <command>
   do outfit <id> [on|off] [--for 60]    change clothes. "off" is what it usually wears
   do expression <id> [on|off] [--for 8]
   do pose <id> [on|off] [--for 20]      rest an arm in one of its poses, such as "head"
+  do listen | do nod | do look_left | do look_right | do look_camera
   do wag | do startle | do vape | do sleep [on|off]
         Ask the character in the running studio for something, for a keyboard shortcut or a stream deck button.
   alive <model> --at x,y
@@ -85,7 +87,7 @@ export async function openModel(modelsDir: string, name: string | undefined): Pr
 export async function main(argv: string[], { cwd, say }: Deps): Promise<void> {
   const { positionals: [command, target, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true,
-    options: { name: { type: "string" }, ears: { type: "string" }, out: { type: "string" }, sheet: { type: "boolean" }, whole: { type: "boolean" }, expressions: { type: "boolean" }, at: { type: "string" }, level: { type: "boolean" }, round: { type: "boolean" }, lower: { type: "string" }, outfit: { type: "string" }, port: { type: "string" }, for: { type: "string" } },
+    options: { name: { type: "string" }, ears: { type: "string" }, out: { type: "string" }, sheet: { type: "boolean" }, whole: { type: "boolean" }, expressions: { type: "boolean" }, at: { type: "string" }, level: { type: "boolean" }, round: { type: "boolean" }, deep: { type: "boolean" }, lower: { type: "string" }, outfit: { type: "string" }, port: { type: "string" }, for: { type: "string" } },
   });
   const models = join(cwd, "models");
   if (command === "import") {
@@ -137,12 +139,13 @@ export async function main(argv: string[], { cwd, say }: Deps): Promise<void> {
     const { dir, model: found } = await openModel(models, target), by = values.lower?.split(",").map(Number);
     if (by && (by.length > 2 || values.lower!.split(",").some((v) => !v.trim()) || by.some((v) => !Number.isFinite(v)))) throw new Error('--lower needs a number of pixels, such as "--lower 10"');
     const model = by ? checkModel(lower(found, [by[1] ?? 0, by[0]])) : found, bare = bareNeck(model);
+    if (values.deep) model.rig.depth = { body: 1, head: 1, jaw: 1, ...model.rig.depth };
     if (by) { await writeFile(join(dir, "model.json"), JSON.stringify(model)); say(`The head sits ${Math.abs(by[0])} pixels ${by[0] < 0 ? "higher" : "lower"}.${bare === null ? "" : ` Bare neck: ${(bare * 100).toFixed(0)}% of half the head's width; up to ${model.rig.screen ? 8 : 18}% looks right.`}`); }
     const pictures = await loadTextures(dir, model);
     const painted: Painted = (p, x, y) => { const t = pictures.get(p.id); if (!t) return true; const px = Math.min(t.width - 1, Math.max(0, Math.round(((x - p.box.x) / p.box.w) * t.width))), py = Math.min(t.height - 1, Math.max(0, Math.round(((y - p.box.y) / p.box.h) * t.height))); return t.data[(py * t.width + px) * 4 + 3] > 40; };
-    const next = values.round ? checkModel(roundTurns(model)) : values.level ? checkModel(levelTurns(model)) : model, turns = headTurns(next);
+    const next = values.round || values.deep ? checkModel(roundTurns(model)) : values.level ? checkModel(levelTurns(model)) : model, turns = headTurns(next);
     if (!turns) throw new Error(`${model.name} has no drawn turns to both sides`);
-    if (values.level || values.round) await writeFile(join(dir, "model.json"), JSON.stringify(next));
+    if (values.level || values.round || values.deep) await writeFile(join(dir, "model.json"), JSON.stringify(next));
     for (const [side, t] of Object.entries(turns)) say(`${side}: eyes tip over ${t.eyes.toFixed(1)} degrees, head ${t.head.toFixed(1)}, and it goes along ${Math.abs(t.along * 100).toFixed(1)}% of its width`);
     const { stretch, where, folds, neck, reach } = roundTrip(next, painted);
     say(`All the way round: stretches ${(stretch * 100).toFixed(0)}% at worst (${where}), folds over in ${folds} places, and the neck moves ${neck.toFixed(0)}. The nose goes ${(["left", "right", "up", "down"] as const).map((l) => `${reach[l].toFixed(0)} ${l}`).join(", ")}, in pixels.`);

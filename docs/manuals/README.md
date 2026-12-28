@@ -10,6 +10,7 @@ For you, and for any agent that does the work. Pick an effect, open its manual, 
 | Hair that swings in locks | [hair-locks.md](hair-locks.md) | free | a tool, with your lines |
 | Head turns that move the whole head | [head-turns.md](head-turns.md) | free | a command |
 | Lids that really shut, sharper eyes | [eyes.md](eyes.md) | free to $0.10 | a tool |
+| The chest turns after the head, deeper looks up and down, a chin that moves with the mouth | [round.md](round.md) | free | a command |
 | Acted expressions, hair shadow, eye shine, bolder faces, smooth mouths | [lively.md](lively.md) | free | tools |
 | Hats and other things to wear | [hats.md](hats.md) | $0.07 a hat | a tool |
 | Other clothes | [outfits.md](outfits.md) | free to $0.50 | steps to follow |
