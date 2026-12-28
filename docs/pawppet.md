@@ -21,7 +21,7 @@ The folder is made new each time and never holds another character. The characte
   half of the keyboard was hit, and Linux asks for a password the first time. Windows does not have it yet. The mouse has the same, with its own switch. See Typing along in [studio.md](studio.md).
 - **Size:** the slider under **Size**, or the mouse wheel over the character, makes it larger or smaller in the app, and dragging moves it, as in the studio. OBS keeps its own size.
 - **Moves and sleep:** W wags, V takes a hit for a character with a vape, and "Be right back" puts it to sleep, as in the studio. Sound and Twitch chat are only in the studio.
-- **Expressions:** the same buttons and number keys as in the studio, for every character, on Linux and Windows. The number keys work while the app is in front.
+- **Expressions:** the same buttons and number keys as in the studio, for every character, on Linux and Windows. The number keys work while the app is in front. **Change by itself with my face** lets the face choose them: see [studio.md](studio.md).
 - **Props and outfits:** the same as in the studio. People can switch what came with the character, and add and remove pictures of their own. A newer file of the character keeps both.
 - **New movements need a new Pawppet.** After a change in `src/model/` or `web/`, make a new version before you give anyone a character that uses it.
 - **Where characters are kept:** `~/.config/Pawppet/characters` on Ubuntu, `%APPDATA%\Pawppet\characters` on Windows.

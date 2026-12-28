@@ -165,3 +165,42 @@ test("a held pose reaches every page, also one that opens later", () => {
   expect(player.last("hold")!.hold).toBeNull();
   hub.close();
 });
+
+test("expressions come by themselves only when switched on, and every page hears the same", () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+  try {
+    const hub = createHub(), camera = page(), player = page();
+    hub.join(camera.ws);
+    hub.join(player.ws);
+    camera.say({ type: "source", source: "webcam" });
+    const show = (shapes: object, seconds: number) => { for (let i = 0; i < seconds * 30; i++) { vi.advanceTimersByTime(33); camera.say({ type: "face", frame: { ...frame, yaw: 0, pitch: 0, shapes } }); } };
+    const smile = { mouthSmileLeft: 0.7, mouthSmileRight: 0.7 };
+    show({}, 1);
+    show(smile, 2);
+    expect(player.last("feeling")).toEqual({ type: "feeling", on: false, ease: 0.5, feeling: null });
+    show({}, 1);
+    player.say({ type: "feel", on: true, ease: 0.6 });
+    show(smile, 2);
+    expect([camera.last("feeling"), player.last("feeling")]).toEqual(Array(2).fill({ type: "feeling", on: true, ease: 0.6, feeling: "smile" }));
+    const late = page();
+    hub.join(late.ws);
+    expect(late.last("feeling")!.feeling).toBe("smile");
+    // The buttons stay as they are: a feeling is not a choice.
+    expect(player.last("mood")!.mood).toBeNull();
+    // A face that is gone for a moment keeps it, and one that stays away does not.
+    camera.say({ type: "face", frame: null });
+    vi.advanceTimersByTime(300);
+    expect(player.last("feeling")!.feeling).toBe("smile");
+    vi.advanceTimersByTime(1500);
+    expect(player.last("feeling")!.feeling).toBeNull();
+    show(smile, 2);
+    player.say({ type: "feel", on: false });
+    expect(camera.last("feeling")).toMatchObject({ on: false, feeling: null });
+    player.say({ type: "feel", on: true, ease: 7 });
+    expect(camera.last("feeling")!.ease).toBe(1);
+    show(smile, 2);
+    hub.live.sleep(true);
+    expect(player.last("feeling")!.feeling).toBeNull();
+    hub.close();
+  } finally { vi.useRealTimers(); }
+});

@@ -88,7 +88,7 @@ export function Viewer() {
         {model && <SizeControls sizing={character.sizing} />}
         <TrackingControls tracking={tracking} arms={Boolean(model?.rig.arms ?? model?.rig.holds)} />
         <DeviceControls tracking={tracking} model={model} />
-        {model && <Expressions all={expressionsOf(model)} mood={mood} disabled={!tracking.connected} set={(next) => tracking.send({ type: "mood", mood: next })} />}
+        {model && <Expressions tracking={tracking} all={expressionsOf(model)} mood={mood} disabled={!tracking.connected} set={(next) => tracking.send({ type: "mood", mood: next })} />}
         {model?.rig.holds && <Holds all={model.rig.holds} hold={hold} disabled={!tracking.connected} set={(next) => tracking.send({ type: "hold", hold: next })} />}
         {model && <Moves vape={model.rig.vape !== undefined} disabled={!tracking.connected} act={(what) => tracking.send({ type: "act", what })} />}
         {model && <Break name={name} asleep={asleep} disabled={!tracking.connected} set={(on) => tracking.send({ type: "sleep", on })} />}

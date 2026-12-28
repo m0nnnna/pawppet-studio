@@ -1,3 +1,4 @@
+import { FEELINGS } from "./feelings.ts";
 import { type Expression, isMood } from "./moods.ts";
 import { checkCuts, checkOutfits, type Outfit } from "./outfits.ts";
 import { PARAMS, type ParamId } from "./params.ts";
@@ -221,7 +222,8 @@ const armsOk = (a: unknown) => isObject(a) && ["img_left", "img_right"].every((s
 const charmOk = (c: unknown, ids: Set<string>) => isObject(c) && point(c.from) && point(c.to) && (c.from[0] !== c.to[0] || c.from[1] !== c.to[1])
   && positive(c.width) && Array.isArray(c.parts) && c.parts.every((id) => ids.has(id));
 const expressionOk = (e: unknown) => isObject(e) && isMood(e.id) && typeof e.label === "string" && /^\S.{0,19}$/.test(e.label) && isObject(e.add)
-  && Object.entries(e.add).every(([id, v]) => id in PARAMS && finite(v)) && (e.lids === undefined || (point(e.lids) && e.lids.every((v: number) => v >= 0))) && (e.jaw === undefined || finite(e.jaw));
+  && Object.entries(e.add).every(([id, v]) => id in PARAMS && finite(v)) && (e.lids === undefined || (point(e.lids) && e.lids.every((v: number) => v >= 0))) && (e.jaw === undefined || finite(e.jaw))
+  && (e.feels === undefined || e.feels === "none" || (FEELINGS as readonly unknown[]).includes(e.feels)) && e.gentle === undefined;
 /** The first ten have a number key. */
 const expressionsOk = (all: unknown) => Array.isArray(all) && all.length > 0 && all.length <= 12 && all.every(expressionOk) && new Set(all.map((e) => e.id)).size === all.length;
 const paceOk = (p: unknown) => isObject(p) && [p.tilt, p.tempo, p.dwell].every((v) => finite(v) && v >= 0.25 && v <= 3);

@@ -7,7 +7,8 @@ import { createHolding } from "../src/model/holding.ts";
 import { createIdle } from "../src/model/idle.ts";
 import { createLife } from "../src/model/life.ts";
 import { createMousing } from "../src/model/mousing.ts";
-import { createMoods, expressionsOf } from "../src/model/moods.ts";
+import { expressionFor, type Feeling, gently } from "../src/model/feelings.ts";
+import { createMoods, type Expression, expressionsOf } from "../src/model/moods.ts";
 import { besideScreen, type Pose } from "../src/model/params.ts";
 import { wearing } from "../src/model/outfits.ts";
 import type { Prop } from "../src/model/props.ts";
@@ -92,6 +93,9 @@ export async function createStage(canvas: HTMLCanvasElement, name: string, onErr
   let tracking = model.tracking, face: FaceFrame | null = null, zero: FaceFrame | null = null, body: BodyFrame | null = null, bodyZero: BodyFrame | null = null, hand: Pose | null = null, shapes: Hands = {};
   let last = 0, request = 0, disposed = false, reading = 0, repaint = false;
   const smoother = createSmoother(), speech = createSpeech(), idle = createIdle(), swing = createSwing(), reactions = createReactions(), leaning = createLean(), arms = createArms(), holding = createHold(), life = createLife(Math.random, model.rig.alive?.pace), standing = createStanding(), moods = createMoods(), mousing = createMousing(), acting = createActing(), vaping = createVaping(), resting = createHolding();
+  /** What the face brings out by itself. It is made once for each feeling and model. */
+  let feeling: Feeling | null = null, own: Expression | null = null;
+  const felt = () => { const e = expressionFor(expressionsOf(model), feeling); own = e && gently(e); };
   let mood: string | null = null, hold: string | null = null, raised = false, wanted: [number, number] | null = null;
 
   const frame = (now: number) => {
@@ -102,7 +106,7 @@ export async function createStage(canvas: HTMLCanvasElement, name: string, onErr
     // A hand in front of the face hides it, but the character keeps its expression for a moment.
     const shown = holding.step(face, (model.rig.arms ?? model.rig.holds) !== undefined && body?.arms?.covers === true, seconds);
     const followed = smoother.step(shown ? frameToPose(shown, zero, tracking, lean) : lean && bodyPose(tracking, lean), tracking.smoothing, seconds, shown === null);
-    const { alive, screen } = worn.rig, expression = expressionsOf(model).find((e) => e.id === mood) ?? null, calm = idle.step(worn.rig.speaks ? speech.step(followed, seconds, lipPressure(shown, zero)) : followed, seconds, shown !== null, lean?.share);
+    const { alive, screen } = worn.rig, expression = expressionsOf(model).find((e) => e.id === mood) ?? (hand ? null : own), calm = idle.step(worn.rig.speaks ? speech.step(followed, seconds, lipPressure(shown, zero)) : followed, seconds, shown !== null, lean?.share);
     const lively = alive ? life.step(calm, seconds, shown !== null, screen, expression !== null, alive.typing, alive.acts) : calm;
     const followThrough = worn.rig.swing.followThrough ?? alive?.acts ?? false;
     const stood = alive?.stands ? standing.step(lively, seconds, { followThrough, tracked: shown !== null || lean !== null, quiet: acting.asleep() || raised, expression: expression !== null, arms: worn.rig.arms !== undefined }) : lively;
@@ -135,6 +139,7 @@ export async function createStage(canvas: HTMLCanvasElement, name: string, onErr
       renderer.change(dressed, images);
     }
     [model, worn, tracking] = [next, dressed, next.tracking];
+    felt();
     onModel(model);
   };
   const lost = (e: Event) => { e.preventDefault(); cancelAnimationFrame(request); };
@@ -149,6 +154,7 @@ export async function createStage(canvas: HTMLCanvasElement, name: string, onErr
       else if (msg.type === "body") body = msg.frame;
       else if (msg.type === "body-zero") bodyZero = msg.frame;
       else if (msg.type === "mood") mood = msg.mood;
+      else if (msg.type === "feeling") { feeling = msg.feeling; felt(); }
       else if (msg.type === "hold") hold = msg.hold;
       else if (msg.type === "sleep") acting.sleep(msg.on);
       else if (msg.type === "act") { if (msg.what !== "vape") acting[msg.what](); else if (!acting.asleep()) vaping.hit(); }

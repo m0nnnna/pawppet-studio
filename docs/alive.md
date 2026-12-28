@@ -55,6 +55,8 @@ Making a step of the character again keeps these settings.
 - `add` goes on top of whatever the face does. All names and limits are in `src/model/params.ts`. L and R are the character's own.
 - `lids` multiplies how far the eyes are open, the character's own left first, so blinking goes on. Do not put eye opening in `add`.
 - `jaw` opens the mouth as far as it is not open yet, so talking goes on.
+- `feels` says which look of your own face brings the expression out by itself, for one whose name does not say it. For Gasp above: `"feels": "surprise"`. It is `smile`, `laugh`, `delight` (a long laugh),
+  `surprise`, `anger`, `sadness`, `smirk`, `pout`, `doubt` (one raised brow) or `sleepy`, and `none` for never. See [studio.md](studio.md) for the switch.
 - `"typing": false`, next to `charms`, keeps its hands still until you really type (see Typing along in [studio.md](studio.md)). Left out,
   it types by itself.
 - `"stands": true` is for a character that is seen standing, not at a desk. It rests its weight on one leg for a few seconds and then goes over to the

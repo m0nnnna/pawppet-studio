@@ -87,7 +87,7 @@ export function useCharacter(name: string) {
     }, part.place ? 150 : 0);
   };
   const hear = (msg: LiveMessage) => {
-    if (msg.type === "face" || msg.type === "zero" || msg.type === "body" || msg.type === "body-zero" || msg.type === "mood" || msg.type === "sleep" || msg.type === "keys" || msg.type === "mouse") latest.current.set(msg.type, msg);
+    if (msg.type === "face" || msg.type === "zero" || msg.type === "body" || msg.type === "body-zero" || msg.type === "mood" || msg.type === "feeling" || msg.type === "sleep" || msg.type === "keys" || msg.type === "mouse") latest.current.set(msg.type, msg);
     stage.current?.handle(msg);
   };
   const sizing = useSizing(name, model, canvas);

@@ -1,3 +1,4 @@
+import type { Feeling } from "./feelings.ts";
 import type { Model } from "./format.ts";
 import { clampPose, type ParamId, type Pose } from "./params.ts";
 
@@ -5,7 +6,7 @@ import { clampPose, type ParamId, type Pose } from "./params.ts";
  * A look that stays on until it is taken off. `add` goes on top of the pose, `lids` multiplies how far the eyes are open,
  * so that blinking goes on (the character's own left first), and `jaw` opens the mouth as far as it is not open yet.
  */
-export type Expression = { id: string; label: string; add: Partial<Pose>; lids?: [left: number, right: number]; jaw?: number };
+export type Expression = { id: string; label: string; add: Partial<Pose>; lids?: [left: number, right: number]; jaw?: number; /** Which feeling of the tracked face brings it out by itself, "none" for never. Left out, its name decides: see feelings.ts. */ feels?: Feeling | "none"; /** Without a windup of the head. Never saved: see `gently`. */ gentle?: true };
 /** Whether something can be the name of an expression. Which ones there are depends on the character. */
 export const isMood = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,40}$/.test(v);
 
@@ -61,7 +62,7 @@ function createActor(): (pose: Pose, mood: Expression | null, seconds: number) =
   const springs = new Map<string, { at: number; speed: number }>(), now = Object.fromEntries(Object.keys(TURNS).map((t) => [t, {}])) as Record<Turn, Record<string, number>>;
   let wanted: Expression | null = null, goal: Record<string, number> = {}, since = Infinity, way = 1;
   return (pose, mood, seconds) => {
-    if (mood?.id !== wanted?.id) {
+    if (mood?.id !== wanted?.id || mood?.gentle !== wanted?.gentle) {
       [wanted, since, goal] = [mood, 0, wants(mood)];
       way = (mood?.add.ParamAngleY ?? 0) < -2 ? -1 : 1;
       for (const id of Object.keys(goal)) if (!springs.has(id)) springs.set(id, { at: 0, speed: 0 });
@@ -72,7 +73,7 @@ function createActor(): (pose: Pose, mood: Expression | null, seconds: number) =
     for (let i = 0; i < steps; i++) {
       since += dt;
       for (const turn of Object.keys(TURNS) as Turn[]) if (since >= TURNS[turn].after) now[turn] = goal;
-      const wind = !wanted ? 0 : since < WIND.until ? -way * WIND.dip : since < WIND.thrown ? way * WIND.throw : 0;
+      const wind = !wanted || wanted.gentle ? 0 : since < WIND.until ? -way * WIND.dip : since < WIND.thrown ? way * WIND.throw : 0;
       for (const [id, s] of springs) {
         const { stiffness, bounce } = TURNS[turnOf(id)], extra = id === "ParamAngleY" ? wind : id === "ParamBodyAngleY" ? wind * WIND.body : 0;
         s.speed += (stiffness * ((now[turnOf(id)][id] ?? 0) + extra - s.at) - 2 * bounce * Math.sqrt(stiffness) * s.speed) * dt;

@@ -11,6 +11,9 @@ export type Tracking = {
   keys: Extract<LiveMessage, { type: "keys" }> | null;
   /** The same for the real mouse. */
   mouse: Extract<LiveMessage, { type: "mouse" }> | null;
+  /** Whether expressions come by themselves. Remembered. */
+  feeling: Extract<LiveMessage, { type: "feeling" }> | null;
+  setFeeling(on: boolean, ease: number): void;
   status: Status | null; connected: boolean; camera: Camera;
   /** Whether the body is followed, or will be once something follows the face. Remembered, but it never turns the webcam on by itself. */
   follow: boolean;
@@ -32,6 +35,7 @@ export function useTracking<M extends { type: string } = never>(onMessage: (msg:
   const wants = useRef({ face: false, body: false, arms: stored("followArms") !== "no" }), asked = useRef({ face: false, body: false });
   const [status, setStatus] = useState<Status | null>(null), [connected, setConnected] = useState(false);
   const [keys, setKeys] = useState<Tracking["keys"]>(null), [mouse, setMouse] = useState<Tracking["mouse"]>(null);
+  const [feeling, setFeelingState] = useState<Tracking["feeling"]>(null);
   const [follow, setFollow] = useState(() => stored("followBody") === "yes"), [arms, setArms] = useState(wants.current.arms);
   listener.current = onMessage;
   const own = (type: "face" | "body") => (frame: any) => {
@@ -64,12 +68,14 @@ export function useTracking<M extends { type: string } = never>(onMessage: (msg:
       }
       if (msg.type === "keys") setKeys(msg);
       else if (msg.type === "mouse") setMouse(msg);
+      else if (msg.type === "feeling") setFeelingState(msg);
       // Not kept in the page's state, which would draw everything again for every key.
       else if (msg.type === "tap") dispatchEvent(new CustomEvent("tap", { detail: msg.hand }));
       else if (msg.type === "moved") dispatchEvent(new CustomEvent("tap", { detail: msg.left || msg.right ? "click" : "move" }));
       listener.current(msg);
     }, (yes) => {
       setConnected(yes);
+      if (yes && stored("feels") === "yes") s.send({ type: "feel", on: true, ease: Number(stored("feelsEase") || 0.5) });
       // The studio was restarted while this page's webcam was on: carry on.
       asked.current = { face: yes && wants.current.face, body: yes && wants.current.body };
       if (asked.current.face) s.send({ type: "source", source: "webcam" });
@@ -92,7 +98,12 @@ export function useTracking<M extends { type: string } = never>(onMessage: (msg:
   const following = (status?.body ?? "off") !== "off" || wants.current.body || (follow && (status?.source ?? "off") === "off");
   const remember = (on: boolean) => { store("followBody", on ? "yes" : "no"); setFollow(on); };
   return {
-    keys, mouse, status, connected, camera, follow: following, arms,
+    keys, mouse, feeling, status, connected, camera, follow: following, arms,
+    setFeeling(on, ease) {
+      store("feels", on ? "yes" : "no");
+      store("feelsEase", String(ease));
+      socket.current?.send({ type: "feel", on, ease });
+    },
     setArms(on) { store("followArms", on ? "yes" : "no"); followArms(on); },
     send: (msg) => socket.current?.send(msg),
     setFollow(on) {

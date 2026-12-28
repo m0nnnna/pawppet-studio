@@ -1,6 +1,7 @@
 import type { WebSocket } from "ws";
 import { ACTS } from "../model/acting.ts";
 import { type BodyFrame, checkBody, createSettler } from "../model/body.ts";
+import { createFeelings, type Feeling } from "../model/feelings.ts";
 import { isMood } from "../model/moods.ts";
 import { checkFrame, type FaceFrame } from "../model/tracking.ts";
 import type { Live } from "./acts.ts";
@@ -12,6 +13,8 @@ import type { ClientMessage, Hand, Heard, LiveMessage, Moved, Source, State } fr
 const SILENCE = 1000;
 /** Asleep, he wakes when somebody who was gone this long is back in view for the second time. In milliseconds. */
 const GONE = 3000, BACK = 2000;
+/** A face that is gone this long feels nothing any more. */
+const FADES = 1000;
 
 export type Hub = { join(page: WebSocket): void; broadcast(msg: { type: string; [more: string]: unknown }): void; /** For what is asked from outside a page. */ live: Live; close(): void };
 
@@ -62,6 +65,12 @@ export function createHub(keyboard?: Keyboard, mouse?: Mouse): Hub {
   let shoulders: WebSocket | null = null, bodyState: State = "off", bodyHeard = 0;
   let bodyZero: BodyFrame | null = null, latestBody: BodyFrame | null = null;
   let mood: string | null = null, hold: string | null = null, sleeping = false;
+  // Read here and not in each page, so that the studio and OBS always show the same.
+  const feelings = createFeelings();
+  let feels = false, ease = 0.5, feeling: Feeling | null = null, read = 0;
+  const feelingNow = (): LiveMessage => ({ type: "feeling", on: feels, ease, feeling });
+  const feel = (next: Feeling | null) => { if (next !== feeling) { feeling = next; broadcast(feelingNow()); } };
+  const calm = () => { feelings.reset(); feel(null); };
   // Who fell asleep in front of the camera has to leave first.
   const seen = { last: 0, since: 0, left: false };
   const settler = createSettler();
@@ -85,6 +94,7 @@ export function createHub(keyboard?: Keyboard, mouse?: Mouse): Hub {
     sleep(on) {
       if (on && !sleeping) Object.assign(seen, { last: performance.now(), left: false });
       broadcast({ type: "sleep", on: (sleeping = on) });
+      if (on) calm();
     },
     asleep: () => sleeping,
     act: (what) => broadcast({ type: "act", what }),
@@ -100,6 +110,13 @@ export function createHub(keyboard?: Keyboard, mouse?: Mouse): Hub {
     if (frame && sleeping) noticed();
     latest = frame;
     if (frame) frames++;
+    // The usual face is learned all the time, so that it is known when this is switched on.
+    if (frame && !sleeping) {
+      const now = performance.now();
+      const seen = feelings.step(frame, zero, (now - read) / 1000, ease);
+      feel(feels ? seen : null);
+      read = now;
+    }
     broadcast({ type: "face", frame }, from);
   };
   const lost = () => {
@@ -146,7 +163,7 @@ export function createHub(keyboard?: Keyboard, mouse?: Mouse): Hub {
 
   const join = (page: WebSocket) => {
     pages.add(page);
-    for (const msg of [status(page), { type: "zero", frame: zero }, { type: "body-zero", frame: bodyZero }, { type: "mood", mood }, { type: "hold", hold }, { type: "sleep", on: sleeping }, ...devices.values()] satisfies LiveMessage[]) page.send(JSON.stringify(msg));
+    for (const msg of [status(page), { type: "zero", frame: zero }, { type: "body-zero", frame: bodyZero }, { type: "mood", mood }, feelingNow(), { type: "hold", hold }, { type: "sleep", on: sleeping }, ...devices.values()] satisfies LiveMessage[]) page.send(JSON.stringify(msg));
     page.on("error", () => page.terminate());
     page.on("close", () => {
       pages.delete(page);
@@ -160,6 +177,12 @@ export function createHub(keyboard?: Keyboard, mouse?: Mouse): Hub {
       try { msg = JSON.parse(String(data)); } catch { return; }
       if (msg?.type === "source" && ["off", "webcam", "iphone"].includes(msg.source)) use(msg.source, page, String(msg.phoneIp ?? ""));
       else if (msg?.type === "mood" && (msg.mood === null || isMood(msg.mood))) live.mood(msg.mood);
+      else if (msg?.type === "feel") {
+        if (typeof msg.ease === "number" && Number.isFinite(msg.ease)) ease = Math.min(1, Math.max(0, msg.ease));
+        feels = msg.on === true;
+        if (!feels) feeling = null;
+        broadcast(feelingNow());
+      }
       else if (msg?.type === "hold" && (msg.hold === null || isMood(msg.hold))) live.hold(msg.hold);
       else if (msg?.type === "sleep") live.sleep(msg.on === true);
       else if (msg?.type === "act") { if (ACTS.includes(msg.what)) live.act(msg.what); }
@@ -190,6 +213,7 @@ export function createHub(keyboard?: Keyboard, mouse?: Mouse): Hub {
   const timers = [
     setInterval(() => {
       if (camera && state === "live" && performance.now() - heard > SILENCE) lost();
+      if (!latest && read && performance.now() - read > FADES) { read = 0; calm(); }
       if (bodyState === "live" && performance.now() - bodyHeard > SILENCE) { body(null); bodyIs("waiting"); }
     }, SILENCE / 4),
     setInterval(() => {

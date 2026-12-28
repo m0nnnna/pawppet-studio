@@ -1,5 +1,6 @@
 import type { ActName } from "../model/acting.ts";
 import type { BodyFrame } from "../model/body.ts";
+import type { Feeling } from "../model/feelings.ts";
 import type { Prop } from "../model/props.ts";
 import type { FaceFrame } from "../model/tracking.ts";
 
@@ -20,6 +21,8 @@ export type LiveMessage =
   | { type: "body"; frame: BodyFrame | null } // null: not in view, or not followed
   | { type: "body-zero"; frame: BodyFrame | null } // the body that counts as sitting straight
   | { type: "mood"; mood: string | null } // the expression that is switched on
+  /** Whether expressions come by themselves, how easily from 0 to 1, and what the face shows right now. A chosen expression goes first. */
+  | { type: "feeling"; on: boolean; ease: number; feeling: Feeling | null }
   | { type: "hold"; hold: string | null } // the pose an arm was asked to rest in
   | { type: "sleep"; on: boolean } // he sleeps until the owner is back
   | { type: "act"; what: ActName } // something small he does once
@@ -44,6 +47,8 @@ export type ClientMessage =
   /** Follow the body with this page's webcam, whatever follows the face. */
   | { type: "follow-body"; on: boolean }
   | { type: "mood"; mood: string | null }
+  /** Let expressions come by themselves, or not. */
+  | { type: "feel"; on: boolean; ease?: number }
   | { type: "hold"; hold: string | null }
   | { type: "sleep"; on: boolean }
   | { type: "act"; what: ActName }

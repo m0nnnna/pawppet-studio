@@ -6,7 +6,7 @@ An open source studio for 2D VTubers. Make a character from a picture, and bring
 
 - **Make a character** from a reference sheet. Google's image model draws it and takes it apart into layers, and the studio turns those into a character that moves.
 - **Move it live:** face, body, arms and hands with a webcam, or your face with an iPhone and iFacialMocap.
-- **It is never still:** it breathes, blinks and looks around, its hair swings, its chest turns after its head, and it acts out expressions that you switch on with number keys.
+- **It is never still:** it breathes, blinks and looks around, its hair swings, its chest turns after its head, and it acts out expressions. Switch them on with number keys, or let your own face bring them out.
 - **Hats, outfits, typing along, Twitch chat commands**, and a check that says what is not good enough yet.
 - **Pawppet**, the small app that goes with it: it only plays finished characters, for people you give one to.
 

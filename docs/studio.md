@@ -224,6 +224,28 @@ For a character with arms (**Add arms**, then **Add hand shapes**, both under **
 With **Arms and hands too** ticked, a pose at the head also goes up once your hand has been at your temple or on your head for half a second. It goes back when you type or lower your hand.
 A hand at your mouth or eyes does not count, nor does waving further away.
 
+### Expressions that change by themselves
+
+Under **Expressions**, tick **Change by itself with my face**. While the webcam or the iPhone follows your face, the character then shows its own expression for what you do, in OBS too. It is off until you tick it, and
+remembered in this browser. It costs nothing and sends nothing anywhere.
+
+| You | Expression, the first one the character has | Pip |
+|---|---|---|
+| smile | Soft smile or Happy, unless it shuts the eyes or opens the mouth | just smiles along |
+| laugh, and go on laughing | Happy or Grin, then Squee or Excited | Happy |
+| raise your brows with wide eyes or an open mouth | Surprised, Shocked or Curious | Surprised |
+| frown | Angry, Glare or Cross | Cross |
+| look sad | Sad or Gloomy | |
+| smile on one side | Smug or Smirk | |
+| purse your lips and lower your brows | Pout or Grumpy | |
+| raise one brow | Deadpan | |
+| keep your eyes shut for a few seconds | Sleepy | Sleepy |
+
+- An expression you click goes first. Click it again, and your face decides again.
+- The line under the slider says what it sees. If it reacts too little or too often, move **How easily**, and press **Set neutral** with a relaxed face.
+- Everything is measured from your usual face, so a stern look you always have is not a frown. Talking, blinking and looking down at the keys do nothing.
+- An expression with another name is chosen with `"feels"`: see [alive.md](alive.md). The limits are in `src/model/feelings.ts`.
+
 ### Eye, ear and speech reactions
 
 Models with acted expressions use these reactions automatically. No artwork or rig files need converting. Try a private preview with `{"name":"pip","expression":"happy","physics":{"reactions":true}}`. Change true to false to compare. To save a preference, use MCP `adjust_physics` with `{"name":"pip","reactions":false}` or true. The studio makes a backup before saving.
