@@ -14,6 +14,8 @@ Rules:
 - Never turn on the person's camera, microphone, keyboard or mouse listening yourself: test with a pretend face.
 - Change a character on a copy first, and let the person judge a video before it goes on the real one. Keep a backup.
 - A new character or outfit is not finished until `npm run studio -- finish <name>` finds nothing. What it cannot see is in [docs/manuals/finish.md](docs/manuals/finish.md).
+- **Every new character gets the same head turn by itself:** the head goes round like a ball, animal ears come in layers that open and close, hair goes behind the jaw, and the face has the speech settings.
+  For an older one, or after cutting hair or adding ears to an outfit: `npm run studio -- head <name> --layers`, free. Do not set these by hand: [docs/manuals/head-turns.md](docs/manuals/head-turns.md).
 - `models/` and `out/` are ignored by git on purpose. Do not commit anybody's characters.
 - Write a failing test first. `npm run typecheck` and `npm test` must pass. On a busy computer: `npx vitest run --maxWorkers=2 --testTimeout=60000`.
 - `src/model/`, `src/live/` and some of `web/` also go into Pawppet. `viewer/check.ts` has the list.

@@ -10,6 +10,8 @@ import { neutral, PARAM_IDS, PARAMS, type ParamId } from "../model/params.ts";
 import { googleFrom } from "./google.ts";
 import { enliven } from "./alive.ts";
 import { missingJoints } from "../model/joints.ts";
+import { deepFolder } from "./deepen.ts";
+import { layered, nodAgain } from "./depth.ts";
 import { bareNeck, headTurns, levelTurns, lower, roundTrip, roundTurns, type Painted } from "./heads.ts";
 import { checkFinish } from "./finish.ts";
 import { cutPieces } from "./pieces.ts";
@@ -39,8 +41,11 @@ const HELP = `Usage: npm run studio -- <command>
         Draw its expressions and how far its charms swing, the whole picture each time.
   alive <model> [settings.json]
         Make it move by itself, with its own charms and expressions. Without a file, show what it has now. See docs/alive.md.
-  head <model> [--level] [--round] [--deep] [--lower 10]
+  head <model> [--layers [--clip <lock>:x,y,w,h]] [--level] [--round] [--deep] [--lower 10]
         Say how far the head tips over when it turns to a side. --level takes that out, and lets it go equally far to both. Free.
+        --layers gives it the turn that every new character gets: it goes round like a ball, animal ears open and close in layers,
+        hair goes behind the jaw and the mouth is not too wide. --clip lifts a hair clip off the lock it is painted on, so that
+        the next lock does not cover it in a turn.
         --round makes the whole head turn as one solid thing, in every direction, from one drawing.
         --deep does that too, tips the head further up and down, lets the chest turn after it, and the chin go along with the mouth.
         --lower sets the head that many pixels lower on the body, for a neck that is too long. "--lower 50,8" also sets it 8 to the right. Again goes lower still, and "--lower=-8" goes 8 up.
@@ -87,7 +92,7 @@ export async function openModel(modelsDir: string, name: string | undefined): Pr
 export async function main(argv: string[], { cwd, say }: Deps): Promise<void> {
   const { positionals: [command, target, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true,
-    options: { name: { type: "string" }, ears: { type: "string" }, out: { type: "string" }, sheet: { type: "boolean" }, whole: { type: "boolean" }, expressions: { type: "boolean" }, at: { type: "string" }, level: { type: "boolean" }, round: { type: "boolean" }, deep: { type: "boolean" }, lower: { type: "string" }, outfit: { type: "string" }, port: { type: "string" }, for: { type: "string" } },
+    options: { name: { type: "string" }, ears: { type: "string" }, out: { type: "string" }, sheet: { type: "boolean" }, whole: { type: "boolean" }, expressions: { type: "boolean" }, at: { type: "string" }, level: { type: "boolean" }, round: { type: "boolean" }, deep: { type: "boolean" }, layers: { type: "boolean" }, clip: { type: "string", multiple: true }, lower: { type: "string" }, outfit: { type: "string" }, port: { type: "string" }, for: { type: "string" } },
   });
   const models = join(cwd, "models");
   if (command === "import") {
@@ -136,6 +141,14 @@ export async function main(argv: string[], { cwd, say }: Deps): Promise<void> {
     await writeFile(join(dir, "model.json"), JSON.stringify(checkModel(enliven(model, settings))));
     say(`${model.name} now moves by itself. Reload the studio page to see it.`);
   } else if (command === "head") {
+    const clips = (values.clip ?? []).map((text) => {
+      const [, lock, ...at] = /^([\w-]+):(\d+),(\d+),(\d+),(\d+)$/.exec(text) ?? [], [x, y, w, h] = at.map(Number);
+      if (!lock || !values.layers) throw new Error('--clip goes with --layers and needs a lock and a box around the clip, like "hair_left_long:325,172,53,56"');
+      return { lock, box: { x, y, w, h } };
+    });
+    if (values.layers && (values.level || values.round)) throw new Error("--layers works out the whole turn by itself, so leave --level and --round out");
+    if (!values.layers && (values.level || values.round) && layered((await openModel(models, target)).model)) throw new Error(`${target} has the turn in layers, and --level or --round would take it apart. "--layers" works it out again`);
+    if (values.layers) await deepFolder((await openModel(models, target)).dir, clips);
     const { dir, model: found } = await openModel(models, target), by = values.lower?.split(",").map(Number);
     if (by && (by.length > 2 || values.lower!.split(",").some((v) => !v.trim()) || by.some((v) => !Number.isFinite(v)))) throw new Error('--lower needs a number of pixels, such as "--lower 10"');
     const model = by ? checkModel(lower(found, [by[1] ?? 0, by[0]])) : found, bare = bareNeck(model);
@@ -143,7 +156,7 @@ export async function main(argv: string[], { cwd, say }: Deps): Promise<void> {
     if (by) { await writeFile(join(dir, "model.json"), JSON.stringify(model)); say(`The head sits ${Math.abs(by[0])} pixels ${by[0] < 0 ? "higher" : "lower"}.${bare === null ? "" : ` Bare neck: ${(bare * 100).toFixed(0)}% of half the head's width; up to ${model.rig.screen ? 8 : 18}% looks right.`}`); }
     const pictures = await loadTextures(dir, model);
     const painted: Painted = (p, x, y) => { const t = pictures.get(p.id); if (!t) return true; const px = Math.min(t.width - 1, Math.max(0, Math.round(((x - p.box.x) / p.box.w) * t.width))), py = Math.min(t.height - 1, Math.max(0, Math.round(((y - p.box.y) / p.box.h) * t.height))); return t.data[(py * t.width + px) * 4 + 3] > 40; };
-    const next = values.round || values.deep ? checkModel(roundTurns(model)) : values.level ? checkModel(levelTurns(model)) : model, turns = headTurns(next);
+    const next = values.deep && layered(model) ? checkModel(nodAgain(model)) : values.round || values.deep ? checkModel(roundTurns(model)) : values.level ? checkModel(levelTurns(model)) : model, turns = headTurns(next);
     if (!turns) throw new Error(`${model.name} has no drawn turns to both sides`);
     if (values.level || values.round || values.deep) await writeFile(join(dir, "model.json"), JSON.stringify(next));
     for (const [side, t] of Object.entries(turns)) say(`${side}: eyes tip over ${t.eyes.toFixed(1)} degrees, head ${t.head.toFixed(1)}, and it goes along ${Math.abs(t.along * 100).toFixed(1)}% of its width`);

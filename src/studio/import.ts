@@ -11,6 +11,7 @@ import { checkModel, TURNS, type Model, type Part, type Role, type Side, type Tu
 import { gridMesh } from "../model/mesh.ts";
 import { armsOf, collarOf, handsOf } from "./arms.ts";
 import { blushOf, joinNeck, posedHead, tinted, uncover, withoutNeck } from "./tidy.ts";
+import { deepFolder } from "./deepen.ts";
 import { closedMouth, followDrawings, withRoom, type Picture } from "./angles.ts";
 
 type Entry = { file: string; id: string; role: Role; depth?: number; paired?: boolean; clip?: string; state?: string; optional?: boolean };
@@ -96,7 +97,7 @@ function nearestPixel(img: Rgba, px: number, py: number): [number, number] {
   return at;
 }
 
-type ImportOptions = { name: string; ears?: "front" | "behind"; /** The side of the screen it looks at. */ screen?: "left" | "right"; /** Swap out a model of this name. */ replace?: boolean; /** Leave the new folder as `.new-<name>`, for `replaceModel`. */ leave?: boolean };
+type ImportOptions = { name: string; ears?: "front" | "behind"; /** The side of the screen it looks at. */ screen?: "left" | "right"; /** Swap out a model of this name. */ replace?: boolean; /** Follow the drawings of the turned head in `angles/`, as the studio did before the round turn. */ drawnTurns?: boolean; /** Leave the new folder as `.new-<name>`, for `replaceModel`. */ leave?: boolean };
 
 /** Turn a finished run folder into a rigged model folder, which only appears once it is complete. */
 export async function importRun(runDir: string, modelsDir: string, opts: ImportOptions): Promise<{ dir: string; model: Model; warnings: string[] }> {
@@ -106,6 +107,8 @@ export async function importRun(runDir: string, modelsDir: string, opts: ImportO
   await rm(fresh, { recursive: true, force: true });
   try {
     const made = await build(runDir, fresh, opts);
+    // The turn that every character gets: round like a ball, with animal ears that open and close. The whole drawings stay in the folder.
+    if (!opts.drawnTurns) made.model = await deepFolder(fresh);
     if (!opts.leave) await replaceModel(modelsDir, opts.name);
     return { dir, ...made };
   } catch (e) {
@@ -124,6 +127,7 @@ export async function replaceModel(modelsDir: string, name: string): Promise<voi
     const { model: hatted, files } = keepProps(old.rig.alive ? enliven(model, old.rig.alive) : model, old), { model: kept, files: clothes } = keepOutfits(hatted, old, true, checkModel);
     for (const f of [...files, ...clothes]) await copyFile(join(modelsDir, name, f), join(modelsDir, `.new-${name}`, f));
     await writeFile(next, JSON.stringify(kept));
+    if (kept.rig.round && kept.rig.faceMotion) await deepFolder(join(modelsDir, `.new-${name}`)); // the clothes turn along
   }
   await swapIn(modelsDir, name);
 }

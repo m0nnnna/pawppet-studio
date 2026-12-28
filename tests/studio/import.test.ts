@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ test("a run becomes a model with every part in order", async () => {
   expect(warnings).toEqual([STIFF]);
   const ids = model.parts.map((p) => p.id);
   expect(ids).toEqual([
-    "behind_body", "back_hair", "neck", "torso", "face_base", "ear_img_left", "ear_img_right",
+    "behind_body", "hair_rear", "back_hair", "neck", "torso", "front_hair_behind", "face_base", "ear_img_left", "ear_img_right",
     "eye_white_img_left", "eye_white_img_right", "iris_img_left", "iris_img_right", "lash_img_left", "lash_img_right", "mouth_nose",
     "mouth_open", "mouth_a", "mouth_i", "mouth_u", "mouth_e", "mouth_o", "mouth_smile",
     "eye_closed_img_left", "eye_closed_img_right", "eye_smile_img_left", "eye_smile_img_right",
@@ -214,4 +215,15 @@ test("the blush of the drawn head reaches the face, and a pendant the clothes hi
   PINK.forEach((v, c) => expect(Math.abs(cheek[c] - v)).toBeLessThan(8));
   expect((await pixel("torso", 200, 290))[3]).toBe(0);
   expect((await pixel("torso", 120, 290))[3]).toBe(255);
+});
+
+test("every new character gets the round turn and the speech settings, and animal ears come in layers", async () => {
+  await drawRun(run);
+  const { model, dir } = await importRun(run, models, { name: "kit", ears: "front" });
+  expect(model.rig).toMatchObject({ round: true, faceMotion: true });
+  for (const p of model.parts.filter((q) => q.role === "ear")) for (const look of ["left", "right", "up", "down"] as const) expect(p.turned?.[look]?.offsets.length).toBe(p.mesh.vertices.length);
+  expect(checkModel(JSON.parse(await readFile(join(dir, "model.json"), "utf8")))).toEqual(model);
+  for (const p of model.parts) expect(existsSync(join(dir, p.file))).toBe(true);
+  // The whole drawing stays in the folder.
+  expect(existsSync(join(dir, "parts/ear_img_left.png"))).toBe(true);
 });

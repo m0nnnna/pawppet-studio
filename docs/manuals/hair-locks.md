@@ -12,7 +12,13 @@ mkdir -p out/try/models && cp -r models/pip out/try/models/pip
 python3 -B -I tools/cut-locks.py out/try/models/pip docs/manuals/pip-locks.json out/try/map.png
 ```
 
-`map.png` colours each lock. Copy the folder back over `models/pip`, and `finish` finds nothing left to do.
+`map.png` colours each lock. Then let each lock find its own depth in a turn:
+
+```bash
+cd out/try && npx tsx ../../src/studio/cli.ts head pip --layers && cd ../..
+```
+
+Copy the folder back over `models/pip`, and `finish` finds nothing left to do.
 
 ## For your own character
 

@@ -8,7 +8,7 @@ For you, and for any agent that does the work. Pick an effect, open its manual, 
 | Idle, small dangling things, expression buttons | [alive.md](../alive.md) | free | a command |
 | **Real joints: arms, hands and clothes in pieces** | [pieces.md](pieces.md) | free to $0.08 | a command, with a recipe for each outfit |
 | Hair that swings in locks | [hair-locks.md](hair-locks.md) | free | a tool, with your lines |
-| Head turns that move the whole head | [head-turns.md](head-turns.md) | free | a command |
+| **Head turns that go round, with animal ears that open and close. Every new character gets this by itself** | [head-turns.md](head-turns.md) | free | a command |
 | Lids that really shut, sharper eyes | [eyes.md](eyes.md) | free to $0.10 | a tool |
 | The chest turns after the head, deeper looks up and down, a chin that moves with the mouth | [round.md](round.md) | free | a command |
 | Acted expressions, hair shadow, eye shine, bolder faces, smooth mouths | [lively.md](lively.md) | free | tools |

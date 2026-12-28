@@ -113,6 +113,12 @@ export type Hold = Swung & {
 export type Swung = { arm: string; elbow: [number, number]; wrist: [number, number]; from: [number, number]; starts?: [number, number] };
 
 export type Rig = {
+  /** Extra depth on turns, and a single flexible mouth for speech unless `mouthSizes` says how large each mouth is. */
+  faceMotion?: boolean;
+  /** Between its drawn turns the head goes round like a ball, not in a straight line. */
+  round?: boolean;
+  /** Rise in canvas y per pixel to the right along the lips. */
+  mouthSlope?: number;
   head: { cx: number; cy: number; rx: number; ry: number };
   neckPivot: [number, number];
   bodyPivot: [number, number];
@@ -282,6 +288,7 @@ export function checkModel(data: unknown): Model {
     || !point(r.bodyPivot) || (r.behindPivot !== undefined && !point(r.behindPivot)) || (r.mouthLine !== undefined && !finite(r.mouthLine)) || (r.laughs !== undefined && !finite(r.laughs)) || (r.mouthMiddle !== undefined && !point(r.mouthMiddle)) || (r.arms !== undefined && !armsOk(r.arms))
     || (r.tail !== undefined && !tailOk(r.tail)) || (r.scene !== undefined && !(isObject(r.scene) && positive(r.scene.width, r.scene.height)))
     || (r.depth !== undefined && !(isObject(r.depth) && Object.entries(r.depth).every(([k, v]) => (k === "chest" ? isObject(v) && finite(v.from) && finite(v.half) && (v.half as number) > 0 : ["body", "head", "jaw"].includes(k) && finite(v) && (v as number) >= 0 && (v as number) <= 1.5))))
+    || (r.mouthSlope !== undefined && !finite(r.mouthSlope)) || [r.faceMotion, r.round].some((on) => on !== undefined && typeof on !== "boolean")
     || (isObject(r.swing) && r.swing.followThrough !== undefined && typeof r.swing.followThrough !== "boolean")
     || (isObject(r.swing) && r.swing.reactions !== undefined && typeof r.swing.reactions !== "boolean")
     || (isObject(r.swing) && r.swing.soft !== undefined && typeof r.swing.soft !== "boolean") || (r.lids !== undefined && !lidsOk(r.lids)) || (r.mouthSizes !== undefined && !mouthSizesOk(r.mouthSizes)) || (r.frown !== undefined && (!finite(r.frown) || r.frown < 0 || r.frown > 1)) || (r.speaks !== undefined && (typeof r.speaks !== "boolean" || (r.speaks && !MOUTHS.every((state) => (r.mouthSizes as Record<string, unknown> | undefined)?.[state])))) || (r.shoulders !== undefined && !finite(r.shoulders)) || (r.screen !== undefined && !["left", "right"].includes(r.screen)) || (r.cut !== undefined && !(isObject(r.cut) && [r.cut.left, r.cut.right].every((c) => c === undefined || typeof c === "boolean"))) || (r.alive !== undefined && !aliveOk(r.alive, new Set([...ids, ...cut]))) || (r.glance !== undefined && !(point(r.glance) && r.glance.every((v: number) => v >= 0 && v <= 1))) || !isObject(r.swing) || !finite(r.swing.hair, r.swing.behind))

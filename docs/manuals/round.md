@@ -6,7 +6,7 @@ Free, with the drawings a character already has. Pip has it. It is for any chara
 npm run studio -- head pip --deep
 ```
 
-It puts `"depth": { "body": 1, "head": 1, "jaw": 1 }` in `rig` and works out all turns again as `--round` does, with deeper looks up and down. The command uses `models/` in the folder it runs in,
+It puts `"depth": { "body": 1, "head": 1, "jaw": 1 }` in `rig` and works out the looks up and down again, deeper. A head without layers also gets its turns to the sides again, as `--round` does. The command uses `models/` in the folder it runs in,
 so to try it on a copy, put the copy in `out/try/models/`, go to `out/try` and run `npx tsx ../../src/studio/cli.ts head <name> --deep`.
 
 | Setting | What it does | Numbers to change |

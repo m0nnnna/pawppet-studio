@@ -35,7 +35,7 @@ beforeAll(async () => {
   await mkdir(join(run, "angles"));
   await saveRgba(left, join(run, "angles/left.png"));
   await saveRgba(right, join(run, "angles/right.png"));
-  ({ dir, model } = await importRun(run, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" }));
+  ({ dir, model } = await importRun(run, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" }));
   textures = await loadTextures(dir, model);
 });
 const part = (id: string) => model.parts.find((p) => p.id === id)!;
@@ -75,14 +75,14 @@ test("parts take the drawing's colours where they show, and keep their own where
 
 test("facing forward shows the sheet itself, even where the parts are stacked differently", async () => {
   await saveRgba(draw(["box", 135, 40, 40, 45, [230, 220, 240]], ["box", 225, 40, 40, 45, [230, 220, 240]]), join(run, "parts/ears.png"));
-  const m = await importRun(run, await mkdtemp(join(tmpdir(), "models-")), { name: "kit", ears: "front" });
+  const m = await importRun(run, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit", ears: "front" });
   expect(differing(renderPose(m.model, await loadTextures(m.dir, m.model), neutral()), sheet, 12)).toBeLessThan(0.002);
 });
 
 test("the area kept clear around the mouth does not reach the neck", async () => {
   const other = await mkdtemp(join(tmpdir(), "run-"));
   await drawRun(other, { sheet, "parts/neck": draw(["box", 180, 190, 40, 70, [180, 120, 110]]), "angles/right": right, "angles/left": left });
-  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   const img = renderPose(m.model, await loadTextures(m.dir, m.model), neutral());
   for (let y = 222; y < 250; y++) expect(img.data[(y * W + 200) * 4], `row ${y}`).toBe(230);
 });
@@ -92,7 +92,7 @@ test("soft edges between parts do not let old paint or the background through", 
   for (let y = 190; y < 220; y++) for (let x = 180; x < 220; x++) if (soft.data[(y * W + x) * 4 + 3]) soft.data[(y * W + x) * 4 + 3] = 140;
   const neck = draw(["box", 180, 190, 40, 70, [40, 200, 40]]);
   await drawRun(rest, { sheet, "parts/face_base": soft, "parts/neck": neck, "angles/right": right, "angles/left": left });
-  const m = await importRun(rest, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" }), tex = await loadTextures(m.dir, m.model);
+  const m = await importRun(rest, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" }), tex = await loadTextures(m.dir, m.model);
   const px = (angle: number, x: number) => [...renderPose(m.model, tex, { ...neutral(), ParamAngleX: angle }).data.slice((210 * W + x) * 4, (210 * W + x) * 4 + 4)];
   for (const [angle, x, want] of [[0, 200, [250, 215, 195, 255]], [-30, 191, [250, 190, 160, 255]]] as const)
     px(angle, x).forEach((v, c) => expect(Math.abs(v - want[c]), `${angle} channel ${c}`).toBeLessThan(6));
@@ -102,7 +102,7 @@ test("the outline may grow a little past the part, softly", async () => {
   const more = await mkdtemp(join(tmpdir(), "run-"));
   // A lock of hair sticking out 4 px further than the hair on the sheet.
   await drawRun(more, { sheet, "angles/right": right, "angles/left": flatten(composite([left, draw(["box", 107, 110, 8, 20, [60, 20, 80]])]), [255, 255, 255]) });
-  const m = await importRun(more, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const m = await importRun(more, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   const tex = await loadTextures(m.dir, m.model), alpha = (angle: number) => renderPose(m.model, tex, { ...neutral(), ParamAngleX: angle }).data[(120 * W + 110) * 4 + 3];
   expect(alpha(-30)).toBeGreaterThan(200);
   expect(alpha(0)).toBe(0);
@@ -112,7 +112,7 @@ test("a line drawn in a new place replaces the old one, right up to the part's e
   const { box, turned, file } = part("mouth_nose"), now = await loadRgba(join(dir, turned!.left!.file!)), own = await loadRgba(join(dir, file));
   const redrawn = await mkdtemp(join(tmpdir(), "run-"));
   await drawRun(redrawn, { sheet, "angles/right": right, "angles/left": flatten(composite([left, draw(["box", 186, 169, 10, 10, [250, 190, 160]])]), [255, 255, 255]) });
-  const again = await importRun(redrawn, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const again = await importRun(redrawn, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   const bare = await loadRgba(join(again.dir, turned!.left!.file!));
   const ink = (img: Rgba) => { let n = 0; for (let y = 0; y < 182 - box.y; y++) for (let x = 0; x < box.w; x++) { const i = (y * box.w + x) * 4; if (img.data[i + 3] > 128 && img.data[i] < 120) n++; } return n; };
   expect(ink(own)).toBeGreaterThan(10);
@@ -123,20 +123,20 @@ test("a line drawn in a new place replaces the old one, right up to the part's e
 test("the outline comes from the drawing too", async () => {
   const cut = await mkdtemp(join(tmpdir(), "run-"));
   await drawRun(cut, { sheet, "angles/right": right, "angles/left": flatten(composite([left, draw(["box", 100, 100, 30, 30, [255, 255, 255]])]), [255, 255, 255]) });
-  const m = await importRun(cut, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const m = await importRun(cut, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   const shown = renderPose(m.model, await loadTextures(m.dir, m.model), { ...neutral(), ParamAngleX: -30 });
   expect(shown.data[(115 * W + 122) * 4 + 3]).toBeLessThan(40);
 });
 
 test("a drawing of another size is refused before anything is written", async () => {
   await saveRgba(emptyCanvas(50, 50), join(run, "angles/right.png"));
-  await expect(importRun(run, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" })).rejects.toThrow(/angles\/right.*size/);
+  await expect(importRun(run, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" })).rejects.toThrow(/angles\/right.*size/);
 });
 
 test("one drawing alone is not used, and says so", async () => {
   const half = await mkdtemp(join(tmpdir(), "run-"));
   await drawRun(half, { sheet, "angles/left": left });
-  const m = await importRun(half, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const m = await importRun(half, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   expect(m.warnings.join()).toMatch(/both.*left.*right/i);
   expect(m.model.parts.every((p) => !p.turned)).toBe(true);
 });
@@ -148,7 +148,7 @@ test("ink from soft hair edges and a faint mouth is not copied onto the face beh
   const soft = composite([layer(["behind_body", "neck", ...HEAD.filter((n) => !["front_hair", "mouth_nose"].includes(n))]), faint, hair, layer(["torso"])]);
   const other = await mkdtemp(join(tmpdir(), "run-"));
   await drawRun(other, { sheet: soft, "parts/front_hair": hair, "parts/mouth_nose": faint, "angles/left": left, "angles/right": right });
-  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" }), face = m.model.parts.find((p) => p.id === "face_base")!;
+  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" }), face = m.model.parts.find((p) => p.id === "face_base")!;
   const img = await loadRgba(join(m.dir, face.file)), at = (x: number, y: number) => [...img.data.slice(((y - face.box.y) * face.box.w + x - face.box.x) * 4).slice(0, 3)];
   expect(at(200, 109)).toEqual([250, 215, 195]);
   expect(at(200, 193)).toEqual([250, 215, 195]);
@@ -164,7 +164,7 @@ test("a gap in the hair stays see-through, though it touches no edge of the pict
   const cut = (n: string) => { const img = structuredClone(CHARACTER[`parts/${n}`]); for (let y = 150; y < 162; y++) for (let x = 129; x < 139; x++) img.data[(y * W + x) * 4 + 3] = 0; return img; };
   const holed = await mkdtemp(join(tmpdir(), "run-"));
   await drawRun(holed, { sheet: gap(0), "parts/back_hair": cut("back_hair"), "parts/front_hair": cut("front_hair"), "angles/left": gap(-9), "angles/right": gap(9) });
-  const m = await importRun(holed, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" }), tex = await loadTextures(m.dir, m.model);
+  const m = await importRun(holed, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" }), tex = await loadTextures(m.dir, m.model);
   for (const [angle, x] of [[-30, 122], [-30, 125], [30, 140], [30, 143]]) expect(renderPose(m.model, tex, { ...neutral(), ParamAngleX: angle }).data[(156 * W + x) * 4 + 3], `${angle}`).toBeLessThan(40);
 });
 
@@ -175,7 +175,7 @@ test("the soft edge of the clothes is not taken for hair", async () => {
   const dressed = composite([sheet, torso]), over = (d: Rgba) => flatten(composite([d, torso]), [255, 255, 255]);
   const other = await mkdtemp(join(tmpdir(), "run-"));
   await drawRun(other, { sheet: dressed, "parts/torso": torso, "angles/left": over(left), "angles/right": over(right) });
-  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   for (const p of m.model.parts.filter((q) => ["back_hair", "front_hair", "face"].includes(q.role))) {
     const img = await loadRgba(join(m.dir, p.file));
     for (let y = 120; y < 145; y++) for (let x = 116; x < 120; x++) {
@@ -190,7 +190,7 @@ test("jaw ink that reaches past the face is not copied onto the neck", async () 
   const inked = composite([sheet, draw(["box", 185, 219, 30, 2, [40, 10, 20]])]);
   const other = await mkdtemp(join(tmpdir(), "run-"));
   await drawRun(other, { sheet: inked, "angles/left": left, "angles/right": right });
-  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" }), neck = m.model.parts.find((p) => p.id === "neck")!;
+  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" }), neck = m.model.parts.find((p) => p.id === "neck")!;
   const img = await loadRgba(join(m.dir, neck.file));
   expect(img.data[((220 - neck.box.y) * neck.box.w + 200 - neck.box.x) * 4]).toBe(230);
 });
@@ -199,11 +199,11 @@ test("drawings of looking up and down are used when both are there", async () =>
   const both = await mkdtemp(join(tmpdir(), "run-")), drawings = { sheet, "angles/left": left, "angles/right": right, "angles/up": left };
   await mkdir(join(both, "angles"));
   await drawRun(both, drawings);
-  const one = await importRun(both, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const one = await importRun(both, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   expect(one.warnings.join()).toMatch(/both.*up.*down/i);
   expect(Object.keys(one.model.parts.find((p) => p.id === "face_base")!.turned!).sort()).toEqual(["left", "right"]);
   await drawRun(both, { ...drawings, "angles/down": right });
-  const two = await importRun(both, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const two = await importRun(both, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   expect(Object.keys(two.model.parts.find((p) => p.id === "face_base")!.turned!).sort()).toEqual(["down", "left", "right", "up"]);
 });
 
@@ -216,7 +216,7 @@ test("a speck too faint to see does not move the mouth line", async () => {
   const specked = structuredClone(CHARACTER["parts/mouth_nose"])!, other = await mkdtemp(join(tmpdir(), "run-"));
   specked.data.set([20, 20, 20, 30], ((H - 2) * W + 200) * 4);
   await drawRun(other, { "parts/mouth_nose": specked });
-  expect((await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" })).model.rig.mouthLine).toBe(model.rig.mouthLine);
+  expect((await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" })).model.rig.mouthLine).toBe(model.rig.mouthLine);
 });
 
 test("a mouth that moves further than the face around it is still followed", async () => {
@@ -226,7 +226,7 @@ test("a mouth that moves further than the face around it is still followed", asy
   const thin = draw(["box", 194, 193, 12, 1, [170, 120, 115]], ["box", 198, 172, 4, 4, [90, 40, 40]]);
   const front = composite([layer(["behind_body", "neck"]), ...HEAD.map((n) => (n === "mouth_nose" ? thin : CHARACTER[`parts/${n}`]!)), layer(["torso"])]);
   await drawRun(other, { sheet: front, "parts/mouth_nose": thin, "angles/left": turnedDrawing(-9, 5, thin), "angles/right": turnedDrawing(9, 0, thin) });
-  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { name: "kit" });
+  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit" });
   const { mesh, turned } = m.model.parts.find((p) => p.id === "mouth_nose")!, near = (x: number, y: number) => {
     let best = 0;
     const far = (k: number) => Math.hypot(mesh.vertices[k] - x, mesh.vertices[k + 1] - y);
@@ -245,7 +245,7 @@ test("a mouth that moves much further than the face is followed too, without fol
   const LINE: [number, number, number] = [120, 70, 80], thin = draw(["box", 194, 193, 12, 1, LINE]), moved = (dx: number, dy: number) => draw(["box", 194 + dx, 194 + dy, 5, 1, LINE], ["box", 201 + dx, 193 + dy, 5, 1, LINE]);
   const drawn = (mouth: Rgba) => composite([layer(["behind_body", "neck"]), ...HEAD.map((n) => (n === "mouth_nose" ? mouth : CHARACTER[`parts/${n}`]!)), layer(["torso"])]);
   await drawRun(other, { sheet: drawn(thin), "parts/mouth_nose": thin, "angles/left": drawn(moved(-12, 0)), "angles/right": drawn(moved(12, 0)) });
-  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { name: "kit", screen: "left" });
+  const m = await importRun(other, await mkdtemp(join(tmpdir(), "models-")), { drawnTurns: true, name: "kit", screen: "left" });
   const { mesh: { vertices: v }, turned } = m.model.parts.find((p) => p.id === "face_base")!, o = turned!.left!.offsets;
   let best = 0;
   for (let k = 0; k < v.length; k += 2) if (Math.hypot(v[k] - 200, v[k + 1] - 193) < Math.hypot(v[best] - 200, v[best + 1] - 193)) best = k;

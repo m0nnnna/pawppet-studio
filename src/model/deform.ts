@@ -208,6 +208,9 @@ function laugh(model: Model, part: Part, amount: number): Move | null {
   };
 }
 
+/** One mouth that stretches, for a character whose drawings of a mouth were not measured. Measured ones know better. */
+const flexible = ({ rig }: Model) => !!rig.faceMotion && !rig.mouthSizes;
+
 /** An open mouth grows out of the closed line, instead of appearing at full size. */
 function opening(model: Model, pose: Pose, part: Part): Move | null {
   const natural = MOUTH_HEIGHT[part.state!], height = mouthHeight(pose.ParamMouthOpenY), form = pose.ParamMouthForm;
@@ -217,6 +220,19 @@ function opening(model: Model, pose: Pose, part: Part): Move | null {
   if (part.state === "smile" && ((height && !model.rig.mouthSizes) || form <= SMILES)) return null;
   if (part.state === "smile") return (x, y) => [middle + (x - middle) * grin, line + (y - line) * (0.35 + 0.4 * smiling)];
   if (!natural || !height) return null;
+  if (flexible(model) && part.state === "open") {
+    // Keep teeth and tongue registered while the jaw and lip corners move.
+    const spread = Math.max(0, form), round = Math.max(0, -form);
+    const wide = (0.58 + 0.42 * smooth(height / 0.55)) * (1 + 0.12 * spread - 0.46 * round);
+    const tall = Math.max(0.045, height * (1 - 0.18 * spread));
+    // Scale height relative to the tilted lip line and restore it at the new width.
+    const slant = (model.rig.mouthSlope ?? 0) * (wide - tall);
+    const bend = (pose.ParamMouthFrown - spread) * 0.035 * ry * smooth(height / 0.25);
+    return (x, y) => {
+      const u = Math.min(1, Math.abs(x - middle) / (0.2 * rx));
+      return [middle + (x - middle) * wide, line + (y - line) * tall + slant * (x - middle) + bend * u * u];
+    };
+  }
   const tall = Math.min(1.25, Math.max(0.08, height / natural)), growing = clamp01(height / 0.35);
   const wide = part.state === "i" ? grin + (0.84 - grin) * growing : form < -0.35 ? 1 : 0.5 + 0.5 * growing;
   const droop = pose.ParamMouthFrown * (model.rig.frown === undefined ? 0.03 : 0.055) * ry * growing, lowest = model.rig.mouthMiddle?.[1] ?? middle;
@@ -768,8 +784,19 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
   // Only with both directions drawn, or the head would jump as it passes the middle.
   const turns = (part: Part) => !!(turnedOf(part)?.left && turnedOf(part)!.right);
   const nods = (part: Part) => turns(part) && !!(turnedOf(part)!.up && turnedOf(part)!.down);
+  /**
+   * On a round head a point goes sideways with the sine of the angle and toward the middle with its cosine. Half the difference between
+   * the two drawn turns is the first and half their sum the second, so both turns still end exactly where they were drawn.
+   */
+  const rounded = ({ left, right }: NonNullable<Part["turned"]>): { offsets: number[] } | null => {
+    const share = Math.abs(pose.ParamAngleX) / DRAWN_ANGLE;
+    if (!model.rig.round || !share) return null;
+    const angle = rad(pose.ParamAngleX), full = rad(DRAWN_ANGLE);
+    const sideways = Math.sin(angle) / Math.sin(full) / share / 2, inward = (1 - Math.cos(angle)) / (1 - Math.cos(full)) / share / 2;
+    return { offsets: right!.offsets.map((r, i) => (r - left!.offsets[i]) * sideways + (r + left!.offsets[i]) * inward) };
+  };
   const looks = (part: Part): { side: Turned; share: number; offsets: number[]; file?: string }[] => [
-    ...(turns(part) ? [{ side: across, share: Math.abs(pose.ParamAngleX) / DRAWN_ANGLE, ...turnedOf(part)![across]! }] : []),
+    ...(turns(part) ? [{ side: across, share: Math.abs(pose.ParamAngleX) / DRAWN_ANGLE, ...turnedOf(part)![across]!, ...rounded(turnedOf(part)!) }] : []),
     ...(nods(part) ? [{ side: along, share: Math.abs(pose.ParamAngleY) / DRAWN_ANGLE, ...turnedOf(part)![along]! }] : []),
   ];
   const calculated = headMotion(model, pose), nodding = sharedNod(model, pose, false), drawnNod = sharedNod(model, pose, true);
@@ -799,7 +826,7 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
   const { ry } = model.rig.head;
   const eyes = { img_left: eyeOf(model, pose, "img_left", swing.looks), img_right: eyeOf(model, pose, "img_right", swing.looks) };
   const mouths = model.parts.filter((p) => p.role === "mouth_state").map((p) => p.state!);
-  const picked = pickMouth(pose.ParamMouthOpenY, pose.ParamMouthForm);
+  const picked = flexible(model) && mouthHeight(pose.ParamMouthOpenY) && mouths.includes("open") ? "open" : pickMouth(pose.ParamMouthOpenY, pose.ParamMouthForm);
   const mouth = picked === null || mouths.includes(picked) ? picked
     : picked === "smile" ? null : MOUTH_FALLBACK.find((s) => mouths.includes(s)) ?? null;
 
@@ -962,6 +989,16 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
       };
     }
     const turned = head(part);
+    if (model.rig.faceMotion && pose.ParamAngleX) {
+      // Keep the mask, lashes and iris on one axis. The nose travels farther than the eyes.
+      const yaw = pose.ParamAngleX / DRAWN_ANGLE, depth = model.rig.head.rx * yaw * (model.rig.screen ? 0.55 : 1);
+      const eye = part.side && ["lash", "iris", "shine", "eye_white", "eye_state", "brow"].includes(part.role) ? eyes[part.side].box : undefined;
+      if (eye || part.role === "mouth" || part.role === "mouth_state") {
+        const pivot = eye ? eye.x + eye.w / 2 : model.rig.head.cx, far = (yaw > 0) === (part.side === "img_right");
+        const squeeze = yaw * yaw * (eye ? (far ? 0.09 : 0) : 0.055), travel = depth * (eye ? 0.045 : 0.09);
+        return (x, y, shift) => { const own = alone?.(x, y), ox = own ? own[0] : x, to = turned(ox + travel - (ox - pivot) * squeeze, own ? own[1] : y, shift); return body(to[0], to[1]); };
+      }
+    }
     if (!alone) return (x, y, shift) => { const to = turned(x, y, shift); return body(to[0], to[1]); };
     return (x, y, shift) => { const own = alone(x, y), to = turned(own[0], own[1], shift); return body(to[0], to[1]); };
   };

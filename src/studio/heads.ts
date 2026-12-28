@@ -11,10 +11,12 @@ export type Turn = { eyes: number; head: number; along: number };
 
 const isHead = (p: Part) => p.turned?.left && p.turned.right && p.role !== "neck";
 const isTop = (p: Part) => ["back_hair", "front_hair", "ear"].includes(p.role);
+/** The layers inside an ear lean by themselves, and the far side of the hair goes the other way. Neither says how the head tips. */
+const LEANS = /^ear_.*_(more|tuft|flap)$|^hair_rear$|^rear_volume$/;
 const degrees = 180 / Math.PI;
 
 function measure({ parts, rig }: Model, side: Side): Turn | null {
-  const top = parts.filter((p) => isHead(p) && isTop(p)), eye = (which: string) => parts.find((p) => isHead(p) && p.role === "eye_white" && p.side === which), eyes = [eye("img_left"), eye("img_right")];
+  const top = parts.filter((p) => isHead(p) && isTop(p) && !LEANS.test(p.id)), eye = (which: string) => parts.find((p) => isHead(p) && p.role === "eye_white" && p.side === which), eyes = [eye("img_left"), eye("img_right")];
   if (!top.length || !eyes[0] || !eyes[1]) return null;
   const middle = (all: Part[], turned: boolean) => {
     let x = 0, y = 0, n = 0;
@@ -218,6 +220,7 @@ export function depth(model: Model): number | null {
   const all: number[] = [], wide = (p: Part, side?: Side) => { let least = Infinity, most = -Infinity; for (let i = 0; i < p.mesh.vertices.length; i += 2) { const x = p.mesh.vertices[i] + (side ? p.turned![side]!.offsets[i] : 0); least = Math.min(least, x); most = Math.max(most, x); } return most - least; };
   for (const role of ["ear", "eye_white"]) {
     const [l, r] = ["img_left", "img_right"].map((which) => model.parts.find((p) => p.role === role && p.side === which && isHead(p) && !p.look)); if (!l || !r) continue;
+    if (role === "ear" && model.parts.some((p) => p.id === `${l.id}_flap`)) continue; // the layers of such an ear are stiff, and slide over each other instead
     const share = (p: Part, side: Side) => wide(p, side) / wide(p);
     all.push(1 - share(l, "left") / share(r, "left"), 1 - share(r, "right") / share(l, "right"));
   }

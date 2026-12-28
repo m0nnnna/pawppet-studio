@@ -23,6 +23,7 @@ Press **New character**. The page leads through five steps:
    sides, because everything after this copies the drawing. Draw it again or ask for a change until it is right. Nothing
    more is paid for until you press **Use this one**.
 4. **Make the VTuber.** One press makes the parts, expressions, head turns and the rig. You can close the page meanwhile.
+   Every character gets the same head turn, and animal ears that open and close in it.
 5. **Done.** Open it in the studio. It has its own address for OBS.
 
 **What it costs.** Google charges your key. Reading a sheet costs under $0.05, a flat drawing about $0.05, and making the

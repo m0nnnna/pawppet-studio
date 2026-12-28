@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
-import { checkModel, TURNS } from "../src/model/format.ts";
+import { checkModel } from "../src/model/format.ts";
 import { main } from "../src/studio/cli.ts";
 import { importRun } from "../src/studio/import.ts";
 
@@ -77,9 +77,6 @@ export async function drawPip(dir: string): Promise<void> {
   await writeFile(join(dir, "ledger.json"), "[]");
 }
 
-/** What does not turn along with the head. */
-const STILL = ["body", "behind_body"];
-
 /** Draw Pip and put it in `<cwd>/models/<name>`. */
 export async function makePip(cwd: string, name = "pip", say: (line: string) => void = console.log): Promise<void> {
   if (existsSync(join(cwd, "models", name))) throw new Error(`There is a character called "${name}" already. Pick another name: npm run demo -- --name <name>`);
@@ -87,8 +84,6 @@ export async function makePip(cwd: string, name = "pip", say: (line: string) => 
   try {
     await drawPip(run);
     const { dir, model } = await importRun(run, join(cwd, "models"), { name, ears: "front" });
-    // A paid run has four drawings of a turned head. Without them every layer starts where it is, and "--deep" works out the turn.
-    for (const p of model.parts) if (!STILL.includes(p.role)) p.turned = Object.fromEntries(TURNS.map((side) => [side, { offsets: p.mesh.vertices.map(() => 0) }]));
     // Pip has a bare neck and a big head, so the chest that turns is measured: it begins at the collar and ends at the shoulders.
     model.rig.depth = { chest: { from: 730, half: 170 } };
     await writeFile(join(dir, "model.json"), JSON.stringify(checkModel(model)));

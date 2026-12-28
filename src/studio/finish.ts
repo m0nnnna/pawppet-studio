@@ -4,11 +4,12 @@ import type { Model, Part, Role } from "../model/format.ts";
 import { missingJoints } from "../model/joints.ts";
 import { wearing } from "../model/outfits.ts";
 import { neutral, type Pose } from "../model/params.ts";
+import { animalEar, earOpening, inLayers, layered } from "./depth.ts";
 import { bareNeck, comesRound, depth, headTurns, lift, type Painted, roundTrip } from "./heads.ts";
 import { renderParts } from "./render.ts";
 
 /** Something that is not good enough yet, in plain words, and the manual that says how to do it. */
-export type Finding = { check: "sharp" | "eyes" | "hair" | "turns" | "neck" | "joints"; says: string; manual: string };
+export type Finding = { check: "sharp" | "eyes" | "hair" | "turns" | "ears" | "neck" | "joints"; says: string; manual: string };
 type Pictures = Map<string, Rgba>;
 
 /** Tuned on three characters, before and after each step: see docs/manuals/finish.md. */
@@ -188,6 +189,8 @@ export async function checkFinish(model: Model, load: (model: Model) => Promise<
 
   if ((bareNeck(plain) ?? 0) > LIMITS.bare[plain.rig.screen ? "screen" : "front"]) found.push({ check: "neck", says: `The neck is too long: the head sits too high on the body. "head ${model.name} --lower 10" sets it 10 pixels lower for free.`, manual: manual("head-turns") });
 
+  /** A head with layers is worked out again as a whole: the older ways would take its layers apart. */
+  const how = layered(plain) ? "--layers" : "--level --round";
   const turns = headTurns(plain);
   if (!turns) found.push({ check: "turns", says: "The head has no turns yet.", manual: manual("head-turns") });
   else {
@@ -197,11 +200,14 @@ export async function checkFinish(model: Model, load: (model: Model) => Promise<
     if (opens > LIMITS.opens) wrong.push(`stretches the far cheek by ${(opens * 100).toFixed(0)}%`);
     if (neck > LIMITS.neck * 2 * rx) wrong.push("drags the neck along");
     if (tips > LIMITS.tips) wrong.push(`tips over by ${tips.toFixed(0)} degrees`);
-    if ((depth(plain) ?? 1) < LIMITS.depth) found.push({ check: "turns", says: `The face slides around, but the head does not turn. "head ${model.name} --level --round" makes it turn for free.`, manual: manual("head-turns") });
-    if ((comesRound(plain) ?? 1) < LIMITS.round) found.push({ check: "turns", says: `The face gets squashed when it turns toward you: the nose stays at the far cheek. "head ${model.name} --level --round" makes it come round for free.`, manual: manual("head-turns") });
-    if ((lift(plain) ?? 0) > LIMITS.lift) found.push({ check: "turns", says: `The neck gets too long when the head looks up. "head ${model.name} --level --round" takes that out for free.`, manual: manual("head-turns") });
-    if (wrong.length) found.push({ check: "turns", says: `Going round in a circle, the head ${listed(wrong)}. "head ${model.name} --level --round" takes that out for free.`, manual: manual("head-turns") });
+    if ((depth(plain) ?? 1) < LIMITS.depth) found.push({ check: "turns", says: `The face slides around, but the head does not turn. "head ${model.name} ${how}" makes it turn for free.`, manual: manual("head-turns") });
+    if ((comesRound(plain) ?? 1) < LIMITS.round) found.push({ check: "turns", says: `The face gets squashed when it turns toward you: the nose stays at the far cheek. "head ${model.name} ${how}" makes it come round for free.`, manual: manual("head-turns") });
+    if ((lift(plain) ?? 0) > LIMITS.lift) found.push({ check: "turns", says: `The neck gets too long when the head looks up. "head ${model.name} ${how}" takes that out for free.`, manual: manual("head-turns") });
+    if (wrong.length) found.push({ check: "turns", says: `Going round in a circle, the head ${listed(wrong)}. "head ${model.name} ${how}" takes that out for free.`, manual: manual("head-turns") });
   }
+  const flat = plain.parts.filter((p) => animalEar(plain.parts, p) && !inLayers(plain.parts, p.id) && pictures.has(p.id) && earOpening(pictures.get(p.id)!, (pictures.get(p.id)!.width / p.box.w) * (rx / 318)));
+  if (flat.length) found.push({ check: "ears", says: `The animal ears are one flat piece each, so they cannot open and close in a turn. "head ${model.name} --layers" does that for free.`, manual: manual("head-turns") });
+  else if (turns && !layered(model)) found.push({ check: "turns", says: `The head slides like a mask, and does not go round. "head ${model.name} --layers" does that for free.`, manual: manual("head-turns") });
   if (torn.length) found.push({ check: "neck", says: `A gap opens at the neck when the head tilts: ${listed(torn)}.`, manual: manual("finish") });
   for (const { label, missing } of missingJoints(model)) found.push({ check: "joints", says: `Stiff arms. ${label[0].toUpperCase() + label.slice(1)}: no ${listed(missing)}.`, manual: manual("pieces") });
   return found;
