@@ -9,6 +9,7 @@ import { createLife } from "../src/model/life.ts";
 import { createMousing } from "../src/model/mousing.ts";
 import { expressionFor, type Feeling, gently } from "../src/model/feelings.ts";
 import { createMoods, type Expression, expressionsOf } from "../src/model/moods.ts";
+import { createPace } from "../src/model/pace.ts";
 import { besideScreen, type Pose } from "../src/model/params.ts";
 import { wearing } from "../src/model/outfits.ts";
 import type { Prop } from "../src/model/props.ts";
@@ -98,8 +99,10 @@ export async function createStage(canvas: HTMLCanvasElement, name: string, onErr
   const felt = () => { const e = expressionFor(expressionsOf(model), feeling); own = e && gently(e); };
   let mood: string | null = null, hold: string | null = null, raised = false, wanted: [number, number] | null = null;
 
+  const due = createPace();
   const frame = (now: number) => {
     request = requestAnimationFrame(frame);
+    if (!due(now)) return;
     const seconds = last ? (now - last) / 1000 : 0;
     last = now;
     const lean = leaning.step(body, bodyZero, seconds);

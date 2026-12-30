@@ -85,9 +85,14 @@ const MOUTH_FALLBACK = ["open", "a", "o", "e", "i", "u"];
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => { const c = clamp01(v); return c * c * (3 - 2 * c); };
+/** Most angles here are small, and for those a few terms are as exact as Math.sin and Math.cos and take far less time. */
+const SMALL = 0.2;
+const sine = (a: number) => { if (a > SMALL || a < -SMALL) return Math.sin(a); const q = a * a; return a * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72)))); };
+const cosine = (a: number) => { if (a > SMALL || a < -SMALL) return Math.cos(a); const q = a * a; return 1 - q / 2 * (1 - q / 12 * (1 - q / 30 * (1 - q / 56 * (1 - q / 90)))); };
 /** Positive angles tip the top toward image right. */
-function rotate([x, y]: Point, [px, py]: Point, angle: number): Point {
-  const c = Math.cos(angle), s = Math.sin(angle), dx = x - px, dy = y - py;
+const rotate = (p: Point, around: Point, angle: number): Point => spin(p[0], p[1], around, angle);
+function spin(x: number, y: number, around: Point, angle: number): Point {
+  const c = cosine(angle), s = sine(angle), px = around[0], py = around[1], dx = x - px, dy = y - py;
   return [px + dx * c - dy * s, py + dx * s + dy * c];
 }
 /** The same for many points and one angle. */
@@ -353,8 +358,8 @@ function bodyMotion({ rig, canvas }: Model, pose: Pose, { body: [ex, ey, ez] = [
   return (x, y) => {
     const up = clamp01((py - y) / tall), side = Math.min(1.6, Math.max(-1.6, (x - px) / rx));
     const raised = smooth(up * 1.6), lift = (pose.ParamBreath * 0.008 + lean * 0.011) * height * raised;
-    const angle = rad(tilt) * 0.8 * up, c = Math.cos(angle), s = Math.sin(angle), dx = x - px, dy = y - py, bx = px + dx * c - dy * s, by = py + dx * s + dy * c;
-    const curve = 0.055 * up * up - 0.016 * Math.sin(Math.PI * clamp01(up / 0.5));
+    const angle = rad(tilt) * 0.8 * up, c = cosine(angle), s = sine(angle), dx = x - px, dy = y - py, bx = px + dx * c - dy * s, by = py + dx * s + dy * c;
+    const curve = 0.055 * up * up - (turn && up < 0.5 ? 0.016 * Math.sin(Math.PI * (up / 0.5)) : 0);
     return [bx + turn * width * curve, by - lift + drop * side * raised * smooth((y - neck) / (0.6 * ry))];
   };
 }
@@ -422,12 +427,13 @@ function drape({ rig: { bodyPivot: [middle] } }: Model, { moves }: Part, { loose
  */
 function hang({ side, joints }: NonNullable<Moves["limb"]>, carry: Move, { loose }: Swing): Move {
   const bends = loose?.limbs[side] ?? [], { at: root, soft: held = 0 } = joints[0], [rx, ry] = carry(...root), lean = Math.atan2((rx - root[0]) * 0.3, 420);
+  // From the hand up, so that every joint is still where it was drawn when its turn comes.
+  const turns = [...joints].reverse().map(({ at, bend, soft = 0 }) => ({ at, angle: rad(bends[bend] ?? 0), soft: at !== root ? soft : 0 })).filter((t) => t.angle);
   return (x, y) => {
     let to: Point = [x, y];
-    // From the hand up, so that every joint is still where it was drawn when its turn comes.
-    for (const { at, bend, soft = 0 } of [...joints].reverse()) {
-      const share = soft && at !== root ? smooth((y - at[1] + soft) / (2 * soft)) : 1;
-      if (share) to = rotate(to, at, rad(bends[bend] ?? 0) * share);
+    for (let i = 0; i < turns.length; i++) {
+      const t = turns[i], share = t.soft ? smooth((y - t.at[1] + t.soft) / (2 * t.soft)) : 1;
+      if (share) to = rotate(to, t.at, t.angle * share);
     }
     to = rotate(to, root, lean);
     const hung: Point = [to[0] + rx - root[0], to[1] + ry - root[1]], free = held ? smooth((y - root[1]) / held) : 1;
@@ -479,6 +485,11 @@ function eyeOf(model: Model, pose: Pose, side: Side, looks: Record<string, numbe
   };
 }
 
+/** What of a point's sway depends on where it is drawn, and so is the same in every frame. */
+const SWAYS = 9;
+type Strands = { from: number[]; vertices: number[]; table: Float64Array };
+const strands = new WeakMap<Part, Strands>();
+
 /**
  * Hair tips sway, roots hold still. Left, middle and right blend into each other, every lock goes a little further
  * or less far than the next, and a strand standing up on top sways by itself.
@@ -492,13 +503,32 @@ function sway({ rig, parts }: Model, part: Part, { hair, tips = hair, lift = 0, 
   const reach = (part.role === "back_hair" ? 0.08 : 0.15) * power;
   const across = (of: [number, number, number], u: number) => of[1] * (1 - Math.abs(u)) + of[0] * Math.max(0, -u) + of[2] * Math.max(0, u);
   const top = cy - ry * 1.05, tall = ry * 0.4;
-  return (x, y) => {
-    const u = clamp01((x - bx) / w) * 2 - 1, down = clamp01((y - by) / h), up = clamp01((top - y) / tall);
-    const lock = 1 + 0.22 * Math.sin((x / rx) * 7.3);
-    const breeze = wind === undefined ? 0 : 0.13 * (Math.sin(wind * 1.5 - (x / rx) * 1.6 - down * 1.5) + 0.6 * Math.sin(wind * 2.6 + (x / rx) * 2.7));
+  const measure = (x: number, y: number, to: Float64Array, k: number) => {
+    const down = clamp01((y - by) / h), slow = (x / rx) * 1.6 + down * 1.5, quick = (x / rx) * 2.7;
     // Next to the jaw the ends stay close, or the background would show between them and the neck.
     const held = 1 - 0.9 * smooth((y - cy - 0.25 * ry) / (0.4 * ry)) * (1 - smooth((Math.abs(x - cx) / rx - 0.45) / 0.65));
-    const swung = reach * down * down * held;
+    to[k] = clamp01((x - bx) / w) * 2 - 1; to[k + 1] = down; to[k + 2] = clamp01((top - y) / tall); to[k + 3] = 1 + 0.22 * Math.sin((x / rx) * 7.3); to[k + 4] = held;
+    to[k + 5] = Math.sin(slow); to[k + 6] = Math.cos(slow); to[k + 7] = Math.sin(quick); to[k + 8] = Math.cos(quick);
+  };
+  const { vertices } = part.mesh, from = [bx, by, w, h, cx, cy, rx, ry];
+  let known = strands.get(part);
+  if (!known || known.vertices !== vertices || known.from.some((v, i) => v !== from[i])) {
+    known = { from, vertices, table: new Float64Array((vertices.length / 2) * SWAYS) };
+    for (let i = 0; i < vertices.length; i += 2) measure(vertices[i], vertices[i + 1], known.table, (i / 2) * SWAYS);
+    strands.set(part, known);
+  }
+  const { table } = known, moved = new Float64Array(SWAYS), gust = wind ?? 0, blows = wind === undefined ? 0 : 0.13;
+  const slowSin = Math.sin(gust * 1.5), slowCos = Math.cos(gust * 1.5), quickSin = Math.sin(gust * 2.6), quickCos = Math.cos(gust * 2.6);
+  // Points come in the order of the mesh. One that something has moved before is not in the table, and is measured here.
+  let next = 0;
+  return (x, y) => {
+    const i = next;
+    next = i + 2 < vertices.length ? i + 2 : 0;
+    let t = table, k = (i / 2) * SWAYS;
+    if (vertices[i] !== x || vertices[i + 1] !== y) measure(x, y, (t = moved), (k = 0));
+    const u = t[k], down = t[k + 1], up = t[k + 2], lock = t[k + 3];
+    const breeze = blows * (slowSin * t[k + 6] - slowCos * t[k + 5] + 0.6 * (quickSin * t[k + 8] + quickCos * t[k + 7]));
+    const swung = reach * down * down * t[k + 4];
     const bend = across(hair, u) * (1 - down) + across(tips, u) * down;
     return [
       x + (bend * lock + breeze) * swung + (crown + breeze) * 0.16 * power * up * up,
@@ -518,7 +548,7 @@ function swish({ rig }: Model, { lock, role }: Part, { locks, wind }: Swing): Mo
   const most = rad(role === "back_hair" ? 4 : 7) * rig.swing.hair * give;
   return (x, y) => {
     const along = ((x - root[0]) * dir[0] + (y - root[1]) * dir[1]) / long, share = smooth((along - 0.25) / 0.85);
-    return share ? rotate([x, y], root, -most * share * (middle * (1 - share) + end * share + breeze)) : [x, y];
+    return share ? spin(x, y, root, -most * share * (middle * (1 - share) + end * share + breeze)) : [x, y];
   };
 }
 
@@ -760,7 +790,7 @@ function wag({ rig }: Model, part: Part, swing: Swing): Move | null {
     const out = Math.hypot(x - pivot[0], y - pivot[1]) / length;
     // A wave that runs from the root to the tip.
     const curl = curls ? 6 * Math.sin(wind * 1.15 - 2.6 * out) + 2.5 * Math.sin(wind * 0.53 - 1.2 * out) : 0;
-    return rotate([x, y], pivot, rad(8 * swing.behind + curl) * rig.swing.behind * out);
+    return spin(x, y, pivot, rad(8 * swing.behind + curl) * rig.swing.behind * out);
   };
 }
 
@@ -788,17 +818,23 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
    * On a round head a point goes sideways with the sine of the angle and toward the middle with its cosine. Half the difference between
    * the two drawn turns is the first and half their sum the second, so both turns still end exactly where they were drawn.
    */
-  const rounded = ({ left, right }: NonNullable<Part["turned"]>): { offsets: number[] } | null => {
+  const rounded = ({ left, right }: NonNullable<Part["turned"]>): ArrayLike<number> | null => {
     const share = Math.abs(pose.ParamAngleX) / DRAWN_ANGLE;
     if (!model.rig.round || !share) return null;
     const angle = rad(pose.ParamAngleX), full = rad(DRAWN_ANGLE);
     const sideways = Math.sin(angle) / Math.sin(full) / share / 2, inward = (1 - Math.cos(angle)) / (1 - Math.cos(full)) / share / 2;
-    return { offsets: right!.offsets.map((r, i) => (r - left!.offsets[i]) * sideways + (r + left!.offsets[i]) * inward) };
+    const l = left!.offsets, r = right!.offsets, offsets = new Float64Array(r.length);
+    for (let i = 0; i < r.length; i++) offsets[i] = (r[i] - l[i]) * sideways + (r[i] + l[i]) * inward;
+    return offsets;
   };
-  const looks = (part: Part): { side: Turned; share: number; offsets: number[]; file?: string }[] => [
-    ...(turns(part) ? [{ side: across, share: Math.abs(pose.ParamAngleX) / DRAWN_ANGLE, ...turnedOf(part)![across]!, ...rounded(turnedOf(part)!) }] : []),
-    ...(nods(part) ? [{ side: along, share: Math.abs(pose.ParamAngleY) / DRAWN_ANGLE, ...turnedOf(part)![along]! }] : []),
-  ];
+  /** `offsets` takes work, so ask for it once, and only for what is seen. */
+  const looks = (part: Part): { side: Turned; share: number; offsets: () => ArrayLike<number>; file?: string }[] => {
+    const turned = turnedOf(part);
+    return [
+      ...(turns(part) ? [{ side: across, share: Math.abs(pose.ParamAngleX) / DRAWN_ANGLE, file: turned![across]!.file, offsets: () => rounded(turned!) ?? turned![across]!.offsets }] : []),
+      ...(nods(part) ? [{ side: along, share: Math.abs(pose.ParamAngleY) / DRAWN_ANGLE, file: turned![along]!.file, offsets: () => turned![along]!.offsets }] : []),
+    ];
+  };
   const calculated = headMotion(model, pose), nodding = sharedNod(model, pose, false), drawnNod = sharedNod(model, pose, true);
   const cornered = corner(model, pose), head = (part: Part): Move => {
     const move = (nods(part) ? drawnNod : turns(part) ? nodding : calculated)(part);
@@ -813,7 +849,7 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
     const hold = holding!, state = swing.hold!, on = touched(model, hold), to: Point = [hold.wrist[0] + state.x * 0.15 * model.rig.head.rx, hold.wrist[1] + state.y * 0.15 * model.rig.head.rx];
     if (on) {
       const { part, at } = on, x = part.mesh.vertices[at], y = part.mesh.vertices[at + 1], shift: Point = [0, 0];
-      for (const { share, offsets } of looks(part)) { shift[0] += offsets[at] * share; shift[1] += offsets[at + 1] * share; }
+      for (const look of looks(part)) { const { share } = look, offsets = look.offsets(); shift[0] += offsets[at] * share; shift[1] += offsets[at + 1] * share; }
       const [hx, hy] = body(...head(part)(x, y, shift));
       to[0] += hx - x; to[1] += hy - y;
     }
@@ -1023,13 +1059,13 @@ export function deform(model: Model, wanted: Pose, swing: Swing = still, hands: 
     if (part.vapour !== undefined) return cloud(part);
     const opacity = seenNow.get(part.id)!;
     // Of two drawings of an arm only one shows, and the other is not worth the time.
-    if ((part.role === "prop" || part.prop || part.look || covered.has(part.id) || waiting.has(part.id) || holding?.hides.includes(part.id)) && !opacity) return { id: part.id, vertices: new Float32Array(part.mesh.vertices), opacity: 0 };
+    if ((part.role === "prop" || part.prop || part.look || covered.has(part.id) || waiting.has(part.id) || holding?.hides.includes(part.id)) && !opacity) { let same: Float32Array | undefined; return { id: part.id, get vertices() { return (same ??= new Float32Array(part.mesh.vertices)); }, opacity: 0 }; }
     const seen = looks(part), work = (): Float32Array => {
       const move = part.role === "behind_body" ? softEdges(model, place(part)) : place(part), rest = (part.role === "behind_body" && lash(model, part, swing)) || (part.pops ? popped(part, opacity) : part.mesh.vertices), vertices = new Float32Array(rest.length);
-      const shift: Point = [0, 0];
+      const shift: Point = [0, 0], turned = seen.filter((l) => l.share).map((l) => ({ share: l.share, offsets: l.offsets() }));
       for (let i = 0; i < rest.length; i += 2) {
         shift[0] = shift[1] = 0;
-        for (let k = 0; k < seen.length; k++) { const { share, offsets } = seen[k]; shift[0] += offsets[i] * share; shift[1] += offsets[i + 1] * share; }
+        for (let k = 0; k < turned.length; k++) { const { share, offsets } = turned[k]; shift[0] += offsets[i] * share; shift[1] += offsets[i + 1] * share; }
         const to = move(rest[i], rest[i + 1], shift);
         vertices[i] = to[0];
         vertices[i + 1] = to[1];
